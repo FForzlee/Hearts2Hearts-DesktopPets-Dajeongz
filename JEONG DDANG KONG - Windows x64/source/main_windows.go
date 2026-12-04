@@ -66,6 +66,12 @@ var automaticActions = [...]int{wave, jump, waiting, cheer, failed}
 
 const automaticActionInterval = 20 * time.Second
 
+const (
+	replyChance   = 0.30
+	replyPause    = 300 * time.Millisecond
+	replyCooldown = 8 * time.Second
+)
+
 var nextAutomaticAction time.Time
 
 type petArt struct {
@@ -240,12 +246,23 @@ const (
 	showWindowFlag    = 0x0040
 	menuOffset        = 100
 	menuExit          = 200
-	menuSolo          = 201
 	menuLock          = 202
 	menuResetPosition = 203
 	menuHide          = 204
 	menuShow          = 205
+	menuDisplayMode   = 206
+	animationTimerID  = 1
 )
+
+type displayMode uintptr
+
+const (
+	showBoth displayMode = iota
+	showKong
+	showStell
+)
+
+var displayModes = [...]string{"两只一起", "仅显示 " + kongName, "仅显示 " + stellName}
 
 type petWindow struct {
 	name                                   string
@@ -299,6 +316,25 @@ var trayWindow uintptr
 var trayMenuOpen bool
 var taskbarCreated uint32
 var nextWindowRefresh time.Time
+var mode = showBoth
+var animationTimerRunning bool
+var petWindows = [...]*petWindow{&kong, &stell}
+
+func (m displayMode) includes(p *petWindow) bool {
+	return m == showBoth || m == showKong && p == &kong || m == showStell && p == &stell
+}
+
+func (p *petWindow) visible() bool {
+	return !petsHidden && (mode.includes(p) || activeDuet != nil && activeDuet.leaving == p)
+}
+
+func pairVisible() bool {
+	return kong.visible() && stell.visible()
+}
+
+func inputBusy() bool {
+	return kong.mouseDown || stell.mouseDown || kong.menuOpen || stell.menuOpen || trayMenuOpen
+}
 
 func utf16(value string) *uint16 { return syscall.StringToUTF16Ptr(value) }
 
@@ -357,7 +393,7 @@ func (p *petWindow) returnToIdle(now time.Time) {
 func (p *petWindow) tick() {
 	now := time.Now()
 	dragger := p
-	if petsLocked && !solo && p.companion().mouseDown && p.companion().dragged {
+	if petsLocked && pairVisible() && p.companion().mouseDown && p.companion().dragged {
 		dragger = p.companion()
 	}
 	if p.state != idle && !now.Before(p.expires) {
@@ -428,7 +464,7 @@ func (p *petWindow) movePair(position, otherPosition point) bool {
 func (p *petWindow) finishDrag() {
 	now := time.Now()
 	p.returnToIdle(now)
-	if petsLocked && !solo {
+	if petsLocked && pairVisible() {
 		other := p.companion()
 		other.returnToIdle(now)
 		other.tick()
@@ -438,14 +474,14 @@ func (p *petWindow) finishDrag() {
 
 func (p *petWindow) moveDrag(cursor point) {
 	dx, dy := cursor.x-p.dragStart.x, cursor.y-p.dragStart.y
-	locked := petsLocked && !solo
+	locked := petsLocked && pairVisible()
 	if !p.dragged {
 		if int64(dx)*int64(dx)+int64(dy)*int64(dy) < 16 {
 			return
 		}
 		p.dragged = true
 		now := time.Now()
-		if activeDuet != nil && !activeDuet.farewell {
+		if activeDuet != nil && activeDuet.leaving == nil {
 			activeDuet.finish(now)
 		} else {
 			p.returnToIdle(now)
@@ -455,7 +491,7 @@ func (p *petWindow) moveDrag(cursor point) {
 		}
 	}
 	position := point{p.dragOrigin.x + dx, p.dragOrigin.y + dy}
-	if !solo && !locked {
+	if pairVisible() && !locked {
 		position, p.snapAxis = snapAlignment(position, p.companion().position, p.snapAxis)
 	}
 	if position == p.position {
@@ -496,6 +532,7 @@ func (p *petWindow) showMenu() {
 		return
 	}
 	defer destroyMenu.Call(menu)
+	cancelReply(time.Now())
 
 	items := []struct {
 		id    int
@@ -509,35 +546,32 @@ func (p *petWindow) showMenu() {
 		{failed + menuOffset, "沮丧"},
 	}
 	for _, item := range items {
-		label := utf16(item.title)
-		appendMenu.Call(menu, 0, uintptr(item.id), uintptr(unsafe.Pointer(label)))
-		runtime.KeepAlive(label)
+		appendMenuLabel(menu, 0, uintptr(item.id), item.title)
 	}
 	appendMenu.Call(menu, 0x0800, 0, 0)
-	soloLabel := utf16("仅显示 JEONG DDANG KONG")
-	soloFlags := uintptr(0)
-	if solo {
-		soloFlags = 0x0008 // MF_CHECKED
+	if submenu, _, _ := createPopupMenu.Call(); submenu != 0 {
+		for index, title := range displayModes {
+			flags := uintptr(0)
+			if displayMode(index) == mode {
+				flags = 0x0008 // MF_CHECKED
+			}
+			appendMenuLabel(submenu, flags, menuDisplayMode+uintptr(index), title)
+		}
+		if !appendMenuLabel(menu, 0x0010, submenu, "显示角色") { // MF_POPUP
+			destroyMenu.Call(submenu)
+		}
 	}
-	appendMenu.Call(menu, soloFlags, menuSolo, uintptr(unsafe.Pointer(soloLabel)))
-	runtime.KeepAlive(soloLabel)
-	lockLabel := utf16("锁定两只桌宠")
 	lockFlags := uintptr(0)
 	if petsLocked {
 		lockFlags |= 0x0008 // MF_CHECKED
 	}
-	if solo {
+	if mode != showBoth {
 		lockFlags |= 0x0001 // MF_GRAYED
 	}
-	appendMenu.Call(menu, lockFlags, menuLock, uintptr(unsafe.Pointer(lockLabel)))
-	runtime.KeepAlive(lockLabel)
-	resetLabel := utf16("重置位置")
-	appendMenu.Call(menu, 0, menuResetPosition, uintptr(unsafe.Pointer(resetLabel)))
-	runtime.KeepAlive(resetLabel)
-	addMenuLabel(menu, menuHide, "暂时隐藏")
-	exitLabel := utf16("退出桌宠")
-	appendMenu.Call(menu, 0, menuExit, uintptr(unsafe.Pointer(exitLabel)))
-	runtime.KeepAlive(exitLabel)
+	appendMenuLabel(menu, lockFlags, menuLock, "锁定两只桌宠")
+	appendMenuLabel(menu, 0, menuResetPosition, "重置位置")
+	appendMenuLabel(menu, 0, menuHide, "暂时隐藏")
+	appendMenuLabel(menu, 0, menuExit, "退出桌宠")
 
 	cursor := moveCursorPosition()
 	p.menuOpen = true
@@ -553,13 +587,23 @@ func (p *petWindow) showMenu() {
 		p.tick()
 	case menuExit:
 		postQuitMessage.Call(0)
-	case menuSolo:
-		toggleSolo()
+	case menuDisplayMode, menuDisplayMode + 1, menuDisplayMode + 2:
+		changeDisplayMode(displayMode(choice-menuDisplayMode), p)
 	case menuLock:
-		petsLocked = !petsLocked
+		if mode == showBoth {
+			petsLocked = !petsLocked
+		}
 	case menuResetPosition:
-		if kong.movePair(kong.startupPosition, stell.startupPosition) {
-			petsLocked = true
+		if mode == showBoth {
+			if kong.movePair(kong.startupPosition, stell.startupPosition) {
+				petsLocked = true
+			}
+		} else {
+			position := p.workArea().fit(p.startupPosition)
+			if ok, _, _ := setWindowPos.Call(p.hwnd, 0, uintptr(position.x), uintptr(position.y), 0, 0,
+				noSize|noZOrder|noActivate); ok != 0 {
+				p.position = position
+			}
 		}
 	case menuHide:
 		hidePets()
@@ -569,10 +613,11 @@ func (p *petWindow) showMenu() {
 	}
 }
 
-func addMenuLabel(menu, id uintptr, text string) {
+func appendMenuLabel(menu, flags, id uintptr, text string) bool {
 	label := utf16(text)
-	appendMenu.Call(menu, 0, id, uintptr(unsafe.Pointer(label)))
+	ok, _, _ := appendMenu.Call(menu, flags, id, uintptr(unsafe.Pointer(label)))
 	runtime.KeepAlive(label)
+	return ok != 0
 }
 
 func applicationIcon(instance uintptr) uintptr {
@@ -607,32 +652,80 @@ func removeTrayIcon() {
 	}
 }
 
+func startAnimationTimer() error {
+	if animationTimerRunning {
+		return nil
+	}
+	if timer, _, err := setTimer.Call(kong.hwnd, animationTimerID, 30, 0); timer == 0 {
+		return fmt.Errorf("SetTimer: %w", err)
+	}
+	animationTimerRunning = true
+	return nil
+}
+
+func stopAnimationTimer() error {
+	if !animationTimerRunning {
+		return nil
+	}
+	if ok, _, err := killTimer.Call(kong.hwnd, animationTimerID); ok == 0 {
+		return fmt.Errorf("KillTimer: %w", err)
+	}
+	animationTimerRunning = false
+	return nil
+}
+
+func showWarning(owner uintptr, detail string) {
+	msg, title := utf16(detail), utf16(kongName)
+	messageBox.Call(owner, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x0030)
+	runtime.KeepAlive(msg)
+	runtime.KeepAlive(title)
+}
+
 func hidePets() {
 	if petsHidden || kong.mouseDown || stell.mouseDown {
 		return
 	}
 	if !installTrayIcon() {
-		msg, title := utf16("暂时无法添加系统托盘图标。"), utf16(kongName)
-		messageBox.Call(kong.hwnd, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x0030)
-		runtime.KeepAlive(msg)
-		runtime.KeepAlive(title)
+		showWarning(trayWindow, "暂时无法添加系统托盘图标。")
 		return
 	}
-	if activeDuet != nil {
-		activeDuet.finish(time.Now())
+	if err := stopAnimationTimer(); err != nil {
+		showWarning(trayWindow, "无法暂停动画，桌宠仍会显示。\n\n"+err.Error())
+		return
 	}
+	now := time.Now()
+	cancelReply(now)
 	petsHidden = true
-	showWindow.Call(stell.hwnd, 0)
-	showWindow.Call(kong.hwnd, 0)
+	if activeDuet != nil {
+		activeDuet.finish(now)
+	}
+	for _, pet := range petWindows {
+		showWindow.Call(pet.hwnd, 0)
+	}
 }
 
 func restorePets() {
+	err := startAnimationTimer()
+	if err != nil && petsHidden && trayInstalled {
+		showWarning(trayWindow, "无法恢复动画。请稍后通过托盘重试。\n\n"+err.Error())
+		return
+	}
 	if petsHidden {
+		now := time.Now()
 		petsHidden = false
-		nextAutomaticAction = time.Now().Add(automaticActionInterval)
+		nextAutomaticAction = now.Add(automaticActionInterval)
+		for _, pet := range petWindows {
+			if pet.visible() {
+				pet.returnToIdle(now)
+				_ = pet.present(idle, 0)
+			}
+		}
 	}
 	nextWindowRefresh = time.Time{}
 	tickPets()
+	if err != nil {
+		showWarning(trayWindow, "无法恢复动画。可以通过桌宠菜单暂时隐藏后再重试。\n\n"+err.Error())
+	}
 }
 
 func showTrayMenu() {
@@ -642,12 +735,13 @@ func showTrayMenu() {
 	}
 	defer destroyMenu.Call(menu)
 	if petsHidden {
-		addMenuLabel(menu, menuShow, "显示桌宠")
+		appendMenuLabel(menu, 0, menuShow, "显示桌宠")
 	} else {
-		addMenuLabel(menu, menuHide, "暂时隐藏")
+		appendMenuLabel(menu, 0, menuHide, "暂时隐藏")
 	}
-	addMenuLabel(menu, menuExit, "退出桌宠")
+	appendMenuLabel(menu, 0, menuExit, "退出桌宠")
 	cursor := moveCursorPosition()
+	cancelReply(time.Now())
 	trayMenuOpen = true
 	setForeground.Call(trayWindow)
 	choice, _, _ := trackPopupMenu.Call(menu, 0x0182, uintptr(cursor.x), uintptr(cursor.y), 0, trayWindow, 0)
@@ -697,11 +791,14 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	case wmDisplayChange, wmCompositionChanged:
 		nextWindowRefresh = time.Time{}
 	case wmTimer:
-		tickPets()
+		if pet == &kong && wParam == animationTimerID && animationTimerRunning {
+			tickPets()
+		}
 	case wmLeftDown:
-		if activeDuet != nil && activeDuet.farewell {
+		if !pet.visible() || activeDuet != nil && activeDuet.leaving != nil {
 			return 0
 		}
+		cancelReply(time.Now())
 		pet.mouseDown, pet.dragged = true, false
 		pet.dragStart, pet.dragOrigin = moveCursorPosition(), pet.position
 		pet.dragReferenceX = pet.dragStart.x
@@ -714,12 +811,16 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		}
 	case wmLeftUp:
 		if pet.mouseDown {
+			if !pet.dragged {
+				pet.moveDrag(moveCursorPosition())
+			}
 			pet.mouseDown = false
 			releaseCapture.Call()
 			if pet.dragged {
 				pet.finishDrag()
-			} else if activeDuet == nil {
+			} else if pet.visible() && activeDuet == nil {
 				pet.play(wave, pet.art.animations[wave].total)
+				scheduleReply(pet, time.Now(), rand.Float64())
 			}
 		}
 	case wmCancelMode, wmCaptureChanged:
@@ -734,12 +835,12 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			return result
 		}
 	case wmRightUp:
-		if activeDuet == nil && !kong.mouseDown && !stell.mouseDown {
+		if pet.visible() && activeDuet == nil && !inputBusy() {
 			pet.showMenu()
 		}
 	case wmDestroy:
 		if pet == &kong {
-			killTimer.Call(hwnd, 1)
+			_ = stopAnimationTimer()
 		}
 		postQuitMessage.Call(0)
 	default:
@@ -827,19 +928,54 @@ func (p *petWindow) workArea() rect {
 }
 
 type duet struct {
-	started       time.Time
-	farewell      bool
-	arriving      bool
-	companionSpot point
-	exitDX        int32
-	departureRun  int
+	started      time.Time
+	anchor       *petWindow
+	leaving      *petWindow
+	returning    *petWindow
+	companionPos point
+	travelDX     int32
 }
 
 const duetTravelTime = 780 * time.Millisecond
 
 var activeDuet *duet
-var solo bool
 var petsLocked = true
+
+var replyingPet *petWindow
+var replyAt, nextReply time.Time
+
+func scheduleReply(clicked *petWindow, now time.Time, roll float64) {
+	other := clicked.companion()
+	if !pairVisible() || inputBusy() || activeDuet != nil || other.state != idle ||
+		replyingPet != nil || now.Before(nextReply) || roll >= replyChance {
+		return
+	}
+	replyingPet, replyAt = other, now.Add(replyPause)
+	nextReply = now.Add(replyCooldown)
+	other.lookAt(clicked)
+}
+
+func cancelReply(now time.Time) {
+	if replyingPet != nil {
+		replyingPet.returnToIdle(now)
+		replyingPet = nil
+		replyAt = time.Time{}
+	}
+}
+
+func tickReply(now time.Time) {
+	if replyingPet == nil {
+		return
+	}
+	if !replyAt.IsZero() {
+		if !now.Before(replyAt) {
+			replyingPet.play(wave, replyingPet.actionDuration(wave))
+			replyAt = time.Time{}
+		}
+	} else if !now.Before(replyingPet.expires) {
+		cancelReply(now)
+	}
+}
 
 func lookDirection(dx, dy float64) int {
 	return int(math.Round(math.Atan2(dx, -dy)*8/math.Pi)+16) % 16
@@ -863,74 +999,99 @@ func (p *petWindow) playDuetPose(state int, elapsed time.Duration) {
 	_ = p.present(state, clip.frameAt(elapsed))
 }
 
-func companionPosition() point {
-	area := kong.workArea()
-	x := kong.position.x + 160
-	if x+cellWidth > area.right {
-		x = kong.position.x - 160
-	}
+func (area rect) fit(position point) point {
 	return point{
-		max(area.left, min(x, area.right-cellWidth)),
-		max(area.top, min(kong.position.y, area.bottom-cellHeight)),
+		max(area.left, min(position.x, area.right-cellWidth)),
+		max(area.top, min(position.y, area.bottom-cellHeight)),
 	}
 }
 
-func startDuet(farewell bool) {
-	scene := &duet{started: time.Now(), farewell: farewell, companionSpot: stell.position, exitDX: 115, departureRun: runRight}
-	if stell.position.x < kong.position.x {
-		scene.exitDX, scene.departureRun = -115, runLeft
+func companionPosition(anchor *petWindow, area rect) point {
+	origin := area.fit(anchor.position)
+	x := origin.x + 160
+	if x+cellWidth > area.right {
+		x = origin.x - 160
 	}
-	activeDuet = scene
+	return area.fit(point{x, origin.y})
 }
 
-func toggleSolo() {
-	if !solo {
-		startDuet(true)
+func travelOffset(anchor *petWindow, companionPos point) int32 {
+	if companionPos.x < anchor.position.x {
+		return -115
+	}
+	return 115
+}
+
+func changeDisplayMode(choice displayMode, visiblePet *petWindow) {
+	if choice == mode || petsHidden || activeDuet != nil {
 		return
 	}
-	solo = false
-	stell.position = companionPosition()
-	startDuet(false)
-	activeDuet.arriving = true
-	activeDuet.tick(activeDuet.started)
-	showWindow.Call(stell.hwnd, 4)
+	now := time.Now()
+	cancelReply(now)
+	previous := mode
+	mode = choice
+	switch {
+	case previous == showBoth:
+		anchor := &kong
+		if choice == showStell {
+			anchor = &stell
+		}
+		leaving := anchor.companion()
+		activeDuet = &duet{started: now, anchor: anchor, leaving: leaving, companionPos: leaving.position,
+			travelDX: travelOffset(anchor, leaving.position)}
+		activeDuet.tick(now)
+	case choice == showBoth:
+		returning := visiblePet.companion()
+		area := visiblePet.workArea()
+		destination := companionPosition(visiblePet, area)
+		start := area.fit(point{destination.x + travelOffset(visiblePet, destination), destination.y})
+		activeDuet = &duet{started: now, anchor: visiblePet, returning: returning,
+			companionPos: destination, travelDX: start.x - destination.x}
+		activeDuet.tick(now)
+		returning.refreshWindow()
+	default:
+		replacement := visiblePet.companion()
+		replacement.position = visiblePet.workArea().fit(visiblePet.position)
+		replacement.returnToIdle(now)
+		_ = replacement.present(idle, 0)
+		replacement.refreshWindow()
+		showWindow.Call(visiblePet.hwnd, 0)
+		nextAutomaticAction = now.Add(automaticActionInterval)
+	}
 }
 
 func (d *duet) finish(now time.Time) {
-	if d.farewell {
-		showWindow.Call(stell.hwnd, 0)
-		solo = true
-	} else if d.arriving {
-		_ = stell.present(idle, 0)
+	if d.leaving != nil {
+		showWindow.Call(d.leaving.hwnd, 0)
+	} else if d.returning != nil {
+		d.returning.position = d.companionPos
+		if !petsHidden {
+			_ = d.returning.present(idle, 0)
+		}
 	}
 	activeDuet = nil
 	nextAutomaticAction = now.Add(automaticActionInterval)
-	kong.returnToIdle(now)
-	stell.returnToIdle(now)
-	kong.tick()
-	if !solo {
-		stell.tick()
+	for _, pet := range petWindows {
+		pet.returnToIdle(now)
+		if pet.visible() {
+			pet.tick()
+		}
 	}
 }
 
 func (d *duet) tick(now time.Time) {
 	elapsed := now.Sub(d.started)
-	if d.arriving {
+	anchor, other := d.anchor, d.anchor.companion()
+	if d.returning != nil {
 		if elapsed < duetTravelTime {
 			progress := float64(elapsed) / float64(duetTravelTime)
-			stell.position.x = d.companionSpot.x + int32(float64(d.exitDX)*(1-progress))
-			direction := runLeft
-			if d.departureRun == runLeft {
-				direction = runRight
-			}
-			kong.lookAt(&stell)
-			frame := stell.art.animations[direction].frameAt(elapsed)
+			other.position = point{d.companionPos.x + int32(float64(d.travelDX)*(1-progress)), d.companionPos.y}
 			opacity := byte(255 * math.Min(1, progress/0.72))
-			_ = stell.presentOpacity(direction, frame, opacity)
+			d.presentTravel(other, -d.travelDX, elapsed, opacity)
 			return
 		}
-		stell.position = d.companionSpot
-		d.arriving = false
+		other.position = d.companionPos
+		d.returning = nil
 		d.started = d.started.Add(duetTravelTime)
 		elapsed -= duetTravelTime
 	}
@@ -939,29 +1100,37 @@ func (d *duet) tick(now time.Time) {
 	const afterWaves = 1280 * time.Millisecond
 	switch {
 	case elapsed < firstWave:
-		kong.lookAt(&stell)
-		stell.lookAt(&kong)
+		anchor.lookAt(other)
+		other.lookAt(anchor)
 	case elapsed < afterWaves:
-		kong.playDuetPose(wave, elapsed-firstWave)
-		stell.playDuetPose(wave, elapsed-returnWave)
-	case d.farewell:
+		anchor.playDuetPose(wave, elapsed-firstWave)
+		other.playDuetPose(wave, elapsed-returnWave)
+	case d.leaving != nil:
 		departureElapsed := elapsed - afterWaves
 		if departureElapsed >= duetTravelTime {
 			d.finish(now)
 			return
 		}
 		progress := float64(departureElapsed) / float64(duetTravelTime)
-		stell.position.x = d.companionSpot.x + int32(float64(d.exitDX)*progress)
-		kong.lookAt(&stell)
-		frame := stell.art.animations[d.departureRun].frameAt(departureElapsed)
+		other.position.x = d.companionPos.x + int32(float64(d.travelDX)*progress)
 		opacity := byte(255 * math.Min(1, (1-progress)/0.72))
-		_ = stell.presentOpacity(d.departureRun, frame, opacity)
+		d.presentTravel(other, d.travelDX, departureElapsed, opacity)
 	case elapsed < 2200*time.Millisecond:
-		kong.playDuetPose(jump, elapsed-afterWaves)
-		stell.playDuetPose(jump, elapsed-afterWaves-120*time.Millisecond)
+		anchor.playDuetPose(jump, elapsed-afterWaves)
+		other.playDuetPose(jump, elapsed-afterWaves-120*time.Millisecond)
 	default:
 		d.finish(now)
 	}
+}
+
+func (d *duet) presentTravel(p *petWindow, dx int32, elapsed time.Duration, opacity byte) {
+	direction := runRight
+	if dx < 0 {
+		direction = runLeft
+	}
+	d.anchor.lookAt(p)
+	frame := p.art.animations[direction].frameAt(elapsed)
+	_ = p.presentOpacity(direction, frame, opacity)
 }
 
 func tickPets() {
@@ -973,27 +1142,37 @@ func tickPets() {
 		return
 	}
 	now := time.Now()
-	if !now.Before(nextWindowRefresh) && !trayMenuOpen && !kong.menuOpen && !stell.menuOpen && !kong.mouseDown && !stell.mouseDown {
+	busy := inputBusy()
+	if !now.Before(nextWindowRefresh) && !busy {
 		nextWindowRefresh = now.Add(2 * time.Second)
-		kong.refreshWindow()
-		if !solo {
-			stell.refreshWindow()
+		for _, pet := range petWindows {
+			if pet.visible() {
+				pet.refreshWindow()
+			}
 		}
 	}
-	kong.tick()
-	if !solo {
-		stell.tick()
+	tickReply(now)
+	var candidates [len(petWindows)]*petWindow
+	count, allIdle := 0, true
+	for _, pet := range petWindows {
+		if !pet.visible() {
+			continue
+		}
+		if pet == replyingPet && !replyAt.IsZero() {
+			if pet.shownState != look || pet.shownFrame < 0 {
+				pet.lookAt(pet.companion())
+			}
+		} else {
+			pet.tick()
+		}
+		candidates[count] = pet
+		count++
+		allIdle = allIdle && pet.state == idle
 	}
-	if now.Before(nextAutomaticAction) || trayMenuOpen || kong.state != idle || kong.mouseDown || kong.menuOpen {
+	if now.Before(nextAutomaticAction) || busy || !allIdle || replyingPet != nil || count == 0 {
 		return
 	}
-	if !solo && (stell.state != idle || stell.mouseDown || stell.menuOpen) {
-		return
-	}
-	pet := &kong
-	if !solo && rand.IntN(2) == 1 {
-		pet = &stell
-	}
+	pet := candidates[rand.IntN(count)]
 	state := automaticActions[rand.IntN(len(automaticActions))]
 	nextAutomaticAction = now.Add(automaticActionInterval)
 	pet.play(state, pet.actionDuration(state))
@@ -1039,7 +1218,7 @@ func run() error {
 	}
 	defer kong.close()
 
-	stell.position = companionPosition()
+	stell.position = companionPosition(&kong, kong.workArea())
 	if err := stell.open(class); err != nil {
 		return err
 	}
@@ -1061,12 +1240,12 @@ func run() error {
 	defer removeTrayIcon()
 	kong.startupPosition, stell.startupPosition = kong.position, stell.position
 
-	if timer, _, err := setTimer.Call(kong.hwnd, 1, 30, 0); timer == 0 {
-		return fmt.Errorf("SetTimer: %w", err)
+	if err := startAnimationTimer(); err != nil {
+		return err
 	}
 	showWindow.Call(kong.hwnd, 4)
 	showWindow.Call(stell.hwnd, 4)
-	startDuet(false)
+	activeDuet = &duet{started: time.Now(), anchor: &kong}
 
 	for {
 		var msg message

@@ -26,15 +26,15 @@ The app’s menu labels are in Chinese. The table includes the original labels f
 | Feature | How it works |
 | --- | --- |
 | Launch with both pets | Both pets appear in the lower-right corner and play a welcome animation. Drag either pet during startup to interrupt the animation. |
-| Single-pet mode | Right-click and check **Show only JEONG DDANG KONG** (仅显示 JEONG DDANG KONG). Both pets wave goodbye, then STELLNYANG runs off and fades out. Uncheck the option and STELLNYANG runs back and fades in. |
-| Mouse interaction | When the pointer comes near, each pet looks toward it in one of 16 directions. STELLNYANG’s hood, ears, and musical-note accessory turn with its head. Click either pet to make it wave. |
-| Drag and lock | Hold the left mouse button to drag a pet. It plays a running animation in the direction of movement. **Lock both pets together** (锁定两只桌宠) is on by default, so dragging either pet moves both when both are visible. |
-| Snap into alignment | Turn off locking to drag the pets separately. Their feet snap into alignment when nearly level, and their centers snap into alignment when nearly on the same vertical line. |
-| Reset positions | Right-click and select **Reset positions** (重置位置) to return both pets to where they started in the current session and lock them together again. |
+| Display mode | Right-click and open **Show pets** (显示角色). Choose **Both** (两只一起), **Only JEONG DDANG KONG** (仅显示 JEONG DDANG KONG), or **Only STELLNYANG** (仅显示 STELLNYANG). The pet leaving waves, runs off, and fades out. When you return to both, the other pet runs into view beside the one already on screen. You can also switch directly between the two single-pet modes. |
+| Mouse interaction | When the pointer comes near, each pet looks toward it in one of 16 directions. STELLNYANG’s hood, ears, and musical-note accessory turn with its head. Click either pet to make it wave immediately. With both visible, an idle companion has a 30% chance to look over, pause for about 300 ms, and wave back once. Both share an 8-second reply cooldown. Drags and menu actions do not trigger replies. |
+| Drag and lock | Hold the left mouse button to drag a pet. It plays a running animation in the direction of movement. **Lock both pets together** (锁定两只桌宠) is on by default and applies in two-pet mode. You can drag a single pet independently and your lock setting carries over when both return. |
+| Snap into alignment | With both pets visible, turn off locking to drag them separately. Their feet snap into alignment when nearly level, and their centers snap into alignment when nearly on the same vertical line. |
+| Reset positions | Right-click and select **Reset positions** (重置位置). With both pets visible, this returns them to their startup positions and locks them together again. In single-pet mode, it returns the visible pet to its startup position. |
 | Idle | The pets stay still most of the time and blink roughly every 9–14 seconds. |
-| Random actions | Both pets share a 20-second timer. When idle, the app randomly chooses a visible pet to wave, jump, wait, cheer, or look dejected. |
+| Random actions | Both pets share a 20-second action interval. When idle, the app randomly chooses a visible pet to wave, jump, wait, cheer, or look dejected. |
 | Manual actions | Right-click to select **Return to idle** (恢复待机), **Wave** (挥手), **Jump** (跳一下), **Wait** (等待), **Cheer** (加油), or **Look dejected** (沮丧). The last three run for 10 seconds each. |
-| Hide and show | Right-click and select **Hide temporarily** (暂时隐藏). To bring the pets back, click the tray icon or right-click it and select **Show desktop pets** (显示桌宠). If the icon is hidden, click the taskbar’s `^` first. |
+| Hide and show | Right-click and select **Hide temporarily** (暂时隐藏) to pause animations while the pets are hidden. Click the tray icon or right-click it and select **Show desktop pets** (显示桌宠) to restore the current display mode and restart the random-action countdown. If the icon is hidden, click the taskbar’s `^` first. |
 | Quit | Select **Quit desktop pets** (退出桌宠) from either pet’s context menu or the system tray menu. |
 
 ## Source and assets
@@ -58,6 +58,6 @@ The app calls the Win32 API from Go and uses `UpdateLayeredWindow` to draw the t
 2. On Windows, open `JEONG DDANG KONG - Windows x64/source`, quit the desktop pets if they’re running, and run `build.cmd`.
 3. When the build finishes, double-click `JEONG DDANG KONG.exe` in the parent folder.
 
-To customize behavior, edit `automaticActionInterval` (time between random actions) or `lookRadius` (how close the pointer must be for a pet to look toward it) in `main_windows.go`, then rebuild.
+To customize behavior, edit `automaticActionInterval` (time between random actions) or `lookRadius` (how close the pointer must be for a pet to look toward it) in `main_windows.go`, then rebuild. The `replyChance`, `replyPause`, and `replyCooldown` constants control the chance, pause, and cooldown for companion replies.
 
 The release EXE was cross-compiled for Windows x64 on Linux. The build and ZIP contents were checked. Desktop interactions have yet to be tested on Windows.
