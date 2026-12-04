@@ -12,10 +12,10 @@ JEONG DDANG KONG and STELLNYANG are two Windows desktop pets. Each appears in it
 
 ## Download and run
 
-1. Open [GitHub Releases](https://github.com/FForzlee/Hearts2Hearts-DesktopPets-Dajeongz/releases/latest) and download `JEONG DDANG KONG - Windows x64.zip`.
-2. Extract the ZIP and double-click `JEONG DDANG KONG.exe`. The app runs on Windows 10 and 11 x64 (Intel or AMD). You do not need to install Go, Codex, or Python to run it.
+1. Open [GitHub Releases](https://github.com/FForzlee/Hearts2Hearts-DesktopPets-Dajeongz/releases/latest) and download `Dajeongz - Windows x64.zip`.
+2. Extract the ZIP and double-click `Dajeongz.exe`. The app runs on Windows 10 and 11 x64 (Intel or AMD). You do not need to install Go, Codex, or Python to run it.
 
-To update, quit the old version from the system tray and replace the existing EXE. Any startup shortcut will still work as long as the file path stays the same.
+To update, quit the old version from the system tray and extract the new ZIP. Starting with v0.2.1, the executable is named `Dajeongz.exe`. If an existing shortcut points to the old file, update it to the new executable’s path.
 
 To launch the app when you sign in to Windows, create a shortcut to the EXE, press `Win + R`, enter `shell:startup`, and move the shortcut into the folder that opens.
 
@@ -39,7 +39,7 @@ The app’s menu labels are in Chinese. The table includes the original labels f
 
 ## Source and assets
 
-These files are in `JEONG DDANG KONG - Windows x64/source/`.
+These files are in `Dajeongz/source/`.
 
 | File | Purpose |
 | --- | --- |
@@ -55,9 +55,9 @@ The app calls the Win32 API from Go and uses `UpdateLayeredWindow` to draw the t
 ## Build from source
 
 1. Install Go 1.24 or later, then reopen Command Prompt.
-2. On Windows, open `JEONG DDANG KONG - Windows x64/source`, quit the desktop pets if they’re running, and run `build.cmd`.
-3. When the build finishes, double-click `JEONG DDANG KONG.exe` in the parent folder.
+2. On Windows, open `Dajeongz/source`, quit the desktop pets if they’re running, and run `build.cmd`.
+3. When the build finishes, double-click `Dajeongz.exe` in the parent folder.
 
 To customize behavior, edit `automaticActionInterval` (time between random actions) or `lookRadius` (how close the pointer must be for a pet to look toward it) in `main_windows.go`, then rebuild. The `replyChance`, `replyPause`, and `replyCooldown` constants control the chance, pause, and cooldown for companion replies.
 
-The release EXE was cross-compiled for Windows x64 on Linux. The build and ZIP contents were checked. Desktop interactions have yet to be tested on Windows.
+The release EXE was built on Windows for x64 using `build.cmd`. Startup with both pets and normal exit were verified.

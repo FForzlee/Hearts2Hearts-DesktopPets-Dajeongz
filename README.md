@@ -12,10 +12,10 @@ JEONG DDANG KONG 和 STELLNYANG 是一对 Windows 桌宠，各自显示在独立
 
 ## 下载与运行
 
-1. 打开 [GitHub Releases](https://github.com/FForzlee/Hearts2Hearts-DesktopPets-Dajeongz/releases/latest)，下载 `JEONG DDANG KONG - Windows x64.zip`。
-2. 解压 ZIP，双击 `JEONG DDANG KONG.exe`。支持 Windows 10 和 11 x64（Intel 或 AMD），运行时无需安装 Go、Codex 或 Python。
+1. 打开 [GitHub Releases](https://github.com/FForzlee/Hearts2Hearts-DesktopPets-Dajeongz/releases/latest)，下载 `Dajeongz - Windows x64.zip`。
+2. 解压 ZIP，双击 `Dajeongz.exe`。支持 Windows 10 和 11 x64（Intel 或 AMD），运行时无需安装 Go、Codex 或 Python。
 
-更新时，先从系统托盘退出旧版，再替换原来的同名 EXE。只要文件路径不变，已有的开机启动快捷方式就能继续使用。
+更新时，先从系统托盘退出旧版，再解压新版。程序从 v0.2.1 起改名为 `Dajeongz.exe`。如果已有快捷方式指向旧文件，请将目标改为新版 EXE 的路径。
 
 如需登录 Windows 后自动启动，给 EXE 创建快捷方式，按 `Win + R` 输入 `shell:startup`，再把快捷方式放进打开的文件夹。
 
@@ -37,7 +37,7 @@ JEONG DDANG KONG 和 STELLNYANG 是一对 Windows 桌宠，各自显示在独立
 
 ## 源码与资源
 
-以下文件位于 `JEONG DDANG KONG - Windows x64/source/`。
+以下文件位于 `Dajeongz/source/`。
 
 | 文件 | 用途 |
 | --- | --- |
@@ -53,9 +53,9 @@ JEONG DDANG KONG 和 STELLNYANG 是一对 Windows 桌宠，各自显示在独立
 ## 本地编译
 
 1. 安装 Go 1.24 或更新版本，然后重新打开命令提示符。
-2. 在 Windows 上打开 `JEONG DDANG KONG - Windows x64/source`，退出正在运行的桌宠，然后运行 `build.cmd`。
-3. 编译完成后，双击上一级目录中的 `JEONG DDANG KONG.exe`。
+2. 在 Windows 上打开 `Dajeongz/source`，退出正在运行的桌宠，然后运行 `build.cmd`。
+3. 编译完成后，双击上一级目录中的 `Dajeongz.exe`。
 
 如需调整行为，可在 `main_windows.go` 中修改 `automaticActionInterval`（随机动作间隔）和 `lookRadius`（鼠标注视范围），然后重新编译。 `replyChance`、`replyPause` 和 `replyCooldown` 分别控制同伴回应的概率、停顿和冷却。
 
-发行包中的 EXE 在 Linux 上交叉编译为 Windows x64。已核对编译和压缩包内容，Windows 桌面交互尚未实机验证。
+发行包中的 EXE 使用 `build.cmd` 在 Windows 上编译为 x64，并验证了双宠启动和正常退出。

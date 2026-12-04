@@ -11,7 +11,7 @@ set GO111MODULE=off
 set GOOS=windows
 set GOARCH=amd64
 set CGO_ENABLED=0
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o "../JEONG DDANG KONG.exe" .
+go build -trimpath -ldflags="-s -w -H=windowsgui" -o "../Dajeongz.exe" .
 set BUILD_EXIT=%ERRORLEVEL%
 popd
 exit /b %BUILD_EXIT%

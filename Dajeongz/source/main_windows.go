@@ -1264,8 +1264,8 @@ func run() error {
 func main() {
 	runtime.LockOSThread()
 	if err := run(); err != nil {
-		title := utf16(kongName)
-		detail := utf16("JEONG DDANG KONG 无法启动。\n\n" + err.Error())
+		title := utf16("Dajeongz")
+		detail := utf16("Dajeongz 无法启动。\n\n" + err.Error())
 		messageBox.Call(0, uintptr(unsafe.Pointer(detail)), uintptr(unsafe.Pointer(title)), 0x0010)
 		runtime.KeepAlive(title)
 		runtime.KeepAlive(detail)
