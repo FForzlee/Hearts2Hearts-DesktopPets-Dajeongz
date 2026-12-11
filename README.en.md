@@ -1,4 +1,4 @@
-# Hearts2Hearts Desktop Pets · Dajeongz
+# Hearts2Hearts Desktop Pets · Dajeongz V1.0
 
 [简体中文](README.md)
 
@@ -25,15 +25,19 @@ The app’s menu labels are in Chinese. The table includes the original labels f
 
 | Feature | How it works |
 | --- | --- |
-| Launch with both pets | Both pets appear in the lower-right corner and play a welcome animation. Drag either pet during startup to interrupt the animation. |
-| Display mode | Right-click and open **Show pets** (显示角色). Choose **Both** (两只一起), **Only JEONG DDANG KONG** (仅显示 JEONG DDANG KONG), or **Only STELLNYANG** (仅显示 STELLNYANG). The pet leaving waves, runs off, and fades out. When you return to both, the other pet runs into view beside the one already on screen. You can also switch directly between the two single-pet modes. |
+| Launch with both pets | KONG starts on the left and STELLNYANG on the right, 12 pixels from the left edge and 24 pixels above the bottom of the primary monitor’s work area. Drag either pet to interrupt the welcome animation. |
+| Display mode | Right-click and open **Show pets** (显示角色). Choose **Both** (两只一起), **Only JEONG DDANG KONG** (仅显示 JEONG DDANG KONG), or **Only STELLNYANG** (仅显示 STELLNYANG). The pet leaving waves, runs off, and fades out. When both return, press either pet during the entrance to stop them in place and drag. You can also switch directly between the two single-pet modes. |
 | Mouse interaction | When the pointer comes near, each pet looks toward it in one of 16 directions. STELLNYANG’s hood, ears, and musical-note accessory turn with its head. Click either pet to make it wave immediately. With both visible, an idle companion has a 30% chance to look over, pause for about 300 ms, and wave back once. Both share an 8-second reply cooldown. Drags and menu actions do not trigger replies. |
 | Drag and lock | Hold the left mouse button to drag a pet. It plays a running animation in the direction of movement. **Lock both pets together** (锁定两只桌宠) is on by default and applies in two-pet mode. You can drag a single pet independently and your lock setting carries over when both return. |
-| Snap into alignment | With both pets visible, turn off locking to drag them separately. Their feet snap into alignment when nearly level, and their centers snap into alignment when nearly on the same vertical line. |
-| Reset positions | Right-click and select **Reset positions** (重置位置). With both pets visible, this returns them to their startup positions and locks them together again. In single-pet mode, it returns the visible pet to its startup position. |
+| Snap to a corner | Drag toward any corner of the monitor under the pointer. The window sits 12 pixels from the nearest side of the work area, clear of the taskbar. The top corners leave 12 pixels above the window, and the bottom corners leave 24 pixels below. A locked pair snaps as a group. In single-pet mode or with locking off, only the pet you drag snaps. |
+| Engage or release a snap | The corner catches immediately when the window or group comes within 32 pixels of the target on both axes. Pull inward by more than 48 pixels on either axis and the pet moves on from the corner. Drag back toward the corner to snap again. |
+| Align the pets | With locking off, drag one pet nearly level with its companion to line up their feet, or close to the same vertical line to align their centers. Corner snapping takes priority. |
+| Reset positions | Right-click and select **Reset positions** (重置位置). With both pets visible, they return to the primary monitor’s lower-left corner and lock together again. A single pet returns to the lower-left corner of its current monitor. |
+| Monitor changes | If a monitor is disconnected or the work area shrinks, pets left off-screen return to a visible work area. |
 | Idle | The pets stay still most of the time and blink roughly every 9–14 seconds. |
-| Random actions | Both pets share a 20-second action interval. When idle, the app randomly chooses a visible pet to wave, jump, wait, cheer, or look dejected. |
-| Manual actions | Right-click to select **Return to idle** (恢复待机), **Wave** (挥手), **Jump** (跳一下), **Wait** (等待), **Cheer** (加油), or **Look dejected** (沮丧). The last three run for 10 seconds each. |
+| Random actions | Both pets share a 20-second action interval. When both are idle, there is a 10% chance they will nod to each other. Otherwise a visible idle pet waves, jumps, waits, cheers, stretches, or peeks. |
+| Manual actions | Right-click a pet to play an action or return to idle. **Stretch** (伸懒腰) takes about 1.6 seconds. **Peek** (探头张望) takes about 1.4 seconds and alternates sides. **Wait** (等待) and **Cheer** (加油) each last 10 seconds. |
+| Nod to each other | In two-pet mode, select **Nod to each other** (相视点头). Both pets look at each other in place. The one you clicked nods first, and its partner follows about 200 ms later. The sequence lasts about 1.5 seconds. Click, drag, or open a pet’s menu to interrupt it. |
 | Hide and show | Right-click and select **Hide temporarily** (暂时隐藏) to pause animations while the pets are hidden. Click the tray icon or right-click it and select **Show desktop pets** (显示桌宠) to restore the current display mode and restart the random-action countdown. If the icon is hidden, click the taskbar’s `^` first. |
 | Quit | Select **Quit desktop pets** (退出桌宠) from either pet’s context menu or the system tray menu. |
 
@@ -46,6 +50,8 @@ These files are in `Dajeongz/source/`.
 | `main_windows.go` | Window, menu, tray, dragging, and animation logic |
 | `kong-desktop.png` | JEONG DDANG KONG animation frames |
 | `stellnyang.png` | STELLNYANG animation frames |
+| `kong-daily.png`, `stell-daily.png` | Each pet’s stretch, peek, and nod frames |
+| `daily_windows.go` | Daily action timings and paired nods |
 | `kong.ico` | Windows icon source file |
 | `kong_windows_amd64.syso` | Icon resource embedded in the EXE during linking |
 | `build.cmd` | Local Windows build script |

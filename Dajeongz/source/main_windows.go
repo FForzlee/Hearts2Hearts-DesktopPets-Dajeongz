@@ -23,6 +23,7 @@ var stellPNG []byte
 
 const kongName = "JEONG DDANG KONG"
 const stellName = "STELLNYANG"
+const appVersion = "V1.0"
 const lookRadius = 350
 
 const (
@@ -37,11 +38,17 @@ const (
 	runLeft
 	wave
 	jump
-	failed
+	_ // Reserved sprite sheet row.
 	waiting
 	_ // Sprite sheet row reserved for the former working action.
 	cheer
 	look
+	stretch
+	peekLeft
+	peekRight
+	nodLeft
+	nodRight
+	directionalNod // Drawn from a gaze frame when the partner is above or below.
 )
 
 type animation struct {
@@ -51,18 +58,16 @@ type animation struct {
 }
 
 var animationTiming = [...]animation{
-	{durations: []int{280, 110, 110, 140, 140, 320}},
-	{durations: []int{120, 120, 120, 120, 120, 120, 120, 220}},
-	{durations: []int{120, 120, 120, 120, 120, 120, 120, 220}},
-	{durations: []int{140, 140, 140, 280}},
-	{durations: []int{140, 140, 140, 140, 280}},
-	{durations: []int{140, 140, 140, 140, 140, 140, 140, 240}},
-	{durations: []int{150, 150, 150, 150, 150, 260}},
-	{},
-	{durations: []int{150, 150, 150, 150, 150, 280}},
+	idle:     {durations: []int{280, 110, 110, 140, 140, 320}},
+	runRight: {durations: []int{120, 120, 120, 120, 120, 120, 120, 220}},
+	runLeft:  {durations: []int{120, 120, 120, 120, 120, 120, 120, 220}},
+	wave:     {durations: []int{140, 140, 140, 280}},
+	jump:     {durations: []int{140, 140, 140, 140, 280}},
+	waiting:  {durations: []int{150, 150, 150, 150, 150, 260}},
+	cheer:    {durations: []int{150, 150, 150, 150, 150, 280}},
 }
 
-var automaticActions = [...]int{wave, jump, waiting, cheer, failed}
+var automaticActions = [...]int{wave, jump, waiting, cheer, stretch, peekLeft}
 
 const automaticActionInterval = 20 * time.Second
 
@@ -75,29 +80,48 @@ const (
 var nextAutomaticAction time.Time
 
 type petArt struct {
-	animations [len(animationTiming)]animation
+	animations [nodRight + 1]animation
 	lookFrames [16][]byte
 }
 
-func loadArt(spritePNG []byte) (*petArt, error) {
-	atlas, err := png.Decode(bytes.NewReader(spritePNG))
+func decodeAtlas(data []byte, rows int) (image.Image, error) {
+	atlas, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
-	if atlas.Bounds() != image.Rect(0, 0, 8*cellWidth, 11*cellHeight) {
-		return nil, fmt.Errorf("unexpected sprite sheet dimensions")
+	if atlas.Bounds() != image.Rect(0, 0, 8*cellWidth, rows*cellHeight) {
+		return nil, fmt.Errorf("unexpected sprite sheet dimensions %v for %d rows", atlas.Bounds(), rows)
 	}
+	return atlas, nil
+}
 
-	art := &petArt{animations: animationTiming}
-	for row := range art.animations {
-		clip := &art.animations[row]
-		for col, ms := range clip.durations {
-			clip.frames = append(clip.frames, layerPixels(atlas, col, row))
-			clip.total += time.Duration(ms) * time.Millisecond
-		}
+func loadClip(atlas image.Image, row int, durations []int) animation {
+	clip := animation{durations: durations}
+	for col, ms := range durations {
+		clip.frames = append(clip.frames, layerPixels(atlas, col, row))
+		clip.total += time.Duration(ms) * time.Millisecond
+	}
+	return clip
+}
+
+func loadArt(spritePNG, dailyPNG []byte) (*petArt, error) {
+	atlas, err := decodeAtlas(spritePNG, 11)
+	if err != nil {
+		return nil, err
+	}
+	art := &petArt{}
+	for row, timing := range animationTiming {
+		art.animations[row] = loadClip(atlas, row, timing.durations)
 	}
 	for index := range art.lookFrames {
 		art.lookFrames[index] = layerPixels(atlas, index%8, 9+index/8)
+	}
+	daily, err := decodeAtlas(dailyPNG, len(dailyTiming))
+	if err != nil {
+		return nil, fmt.Errorf("daily actions: %w", err)
+	}
+	for row, durations := range dailyTiming {
+		art.animations[stretch+row] = loadClip(daily, row, durations)
 	}
 	return art, nil
 }
@@ -164,6 +188,7 @@ var (
 	destroyMenu        = user32.NewProc("DestroyMenu")
 	systemParameters   = user32.NewProc("SystemParametersInfoW")
 	monitorFromWindow  = user32.NewProc("MonitorFromWindow")
+	monitorFromPoint   = user32.NewProc("MonitorFromPoint")
 	getMonitorInfo     = user32.NewProc("GetMonitorInfoW")
 	setProcessDPIAware = user32.NewProc("SetProcessDPIAware")
 	messageBox         = user32.NewProc("MessageBoxW")
@@ -251,6 +276,7 @@ const (
 	menuHide          = 204
 	menuShow          = 205
 	menuDisplayMode   = 206
+	menuNod           = 210
 	animationTimerID  = 1
 )
 
@@ -271,14 +297,15 @@ type petWindow struct {
 	hwnd, memoryDC, bitmap, previousBitmap uintptr
 	pixels                                 []byte
 	position, dragStart, dragOrigin        point
-	startupPosition                        point
 	mouseDown, dragged, menuOpen           bool
 	state, shownState, shownFrame          int
 	started, expires                       time.Time
 	idleBlinkInterval                      time.Duration
+	peekRightNext                          bool
 	dragDirection                          int
 	dragReferenceX                         int32
 	snapAxis                               alignmentAxis
+	corner                                 cornerDrag
 	dragRunStarted, dragRunUntil           time.Time
 }
 
@@ -307,6 +334,150 @@ func snapAlignment(position, target point, held alignmentAxis) (point, alignment
 	default:
 		return position, freeAlignment
 	}
+}
+
+const (
+	cornerInset           = 12 // Left, right and top of the work area.
+	bottomInset           = 24
+	cornerSnapDistance    = 32
+	cornerReleaseDistance = 48
+	cornerReturnDistance  = 4
+	companionSpacing      = 160
+)
+
+type cornerSnap struct {
+	area          rect
+	right, bottom bool
+}
+
+func (c cornerSnap) target(targets rect) point {
+	target := point{targets.left, targets.top}
+	if c.right {
+		target.x = targets.right
+	}
+	if c.bottom {
+		target.y = targets.bottom
+	}
+	return target
+}
+
+// Reflect a delta so that positive values point toward the desktop interior.
+func (c cornerSnap) orient(delta point) point {
+	if c.right {
+		delta.x = -delta.x
+	}
+	if c.bottom {
+		delta.y = -delta.y
+	}
+	return delta
+}
+
+func (area rect) cornerTargets(companionOffset point) (rect, bool) {
+	// Express the limits of the moving group's bounding box in the dragged pet's coordinates.
+	left := area.left - min(0, companionOffset.x)
+	right := area.right - cellWidth - max(0, companionOffset.x)
+	top := area.top - min(0, companionOffset.y)
+	bottom := area.bottom - cellHeight - max(0, companionOffset.y)
+	fits := left <= right && top <= bottom
+	right, bottom = max(left, right), max(top, bottom)
+	marginX := min(int32(cornerInset), (right-left)/2)
+	// Share scarce vertical space in the same 1:2 ratio as the normal insets.
+	marginTop := min(int32(cornerInset), (bottom-top)/3)
+	marginBottom := min(int32(bottomInset), bottom-top-marginTop)
+	return rect{left + marginX, top + marginTop, right - marginX, bottom - marginBottom}, fits
+}
+
+func nearestCorner(position point, targets, area rect) cornerSnap {
+	return cornerSnap{
+		area:   area,
+		right:  targets.right-position.x < position.x-targets.left,
+		bottom: targets.bottom-position.y < position.y-targets.top,
+	}
+}
+
+type cornerDrag struct {
+	held, blocked  cornerSnap
+	shift, lastRaw point
+	furthest       point
+}
+
+func (d *cornerDrag) begin(origin, companionOffset point, area rect) {
+	*d = cornerDrag{lastRaw: origin}
+	targets, fits := area.cornerTargets(companionOffset)
+	if !fits {
+		return
+	}
+	nearest := nearestCorner(origin, targets, area)
+	target := nearest.target(targets)
+	inward := nearest.orient(point{origin.x - target.x, origin.y - target.y})
+	if origin == target {
+		d.held = nearest
+	} else if distance := max(inward.x, inward.y); distance > 0 && distance <= cornerSnapDistance {
+		// Picking up a free pet inside the entry zone should let it keep moving away.
+		d.blocked, d.furthest = nearest, inward
+	}
+}
+
+func (d *cornerDrag) absorbOvershoot(corner cornerSnap, inward point) {
+	// Once an axis has reached the target, further motion toward that screen edge
+	// must not add extra travel to the next pull away from it.
+	past := corner.orient(point{min(0, inward.x), min(0, inward.y)})
+	d.shift.x -= past.x
+	d.shift.y -= past.y
+}
+
+func (d *cornerDrag) move(raw, companionOffset point, area rect) point {
+	if d.held.area != (rect{}) && d.held.area != area {
+		// Continue from the last displayed position as the pointer crosses monitors.
+		oldTargets, _ := d.held.area.cornerTargets(companionOffset)
+		last := d.held.target(oldTargets)
+		d.shift = point{last.x - d.lastRaw.x, last.y - d.lastRaw.y}
+		d.held = cornerSnap{}
+	}
+	d.lastRaw = raw
+	position := point{raw.x + d.shift.x, raw.y + d.shift.y}
+	targets, fits := area.cornerTargets(companionOffset)
+	if !fits {
+		d.held, d.blocked = cornerSnap{}, cornerSnap{}
+		return position
+	}
+	if d.held.area == area {
+		target := d.held.target(targets)
+		inward := d.held.orient(point{position.x - target.x, position.y - target.y})
+		if max(inward.x, inward.y) <= cornerReleaseDistance {
+			d.absorbOvershoot(d.held, inward)
+			return target
+		}
+		// Spend the first 48 pixels unhooking the pet; only the excess moves it.
+		d.furthest = point{max(0, inward.x-cornerReleaseDistance), max(0, inward.y-cornerReleaseDistance)}
+		excess := d.held.orient(d.furthest)
+		position = point{target.x + excess.x, target.y + excess.y}
+		d.shift = point{position.x - raw.x, position.y - raw.y}
+		d.blocked, d.held = d.held, cornerSnap{}
+	}
+	nearest := nearestCorner(position, targets, area)
+	target := nearest.target(targets)
+	inward := nearest.orient(point{position.x - target.x, position.y - target.y})
+	if max(inward.x, inward.y) > cornerSnapDistance {
+		d.blocked = cornerSnap{}
+		return position
+	}
+	if d.blocked == nearest {
+		// Track the furthest actual point from the corner, even after a turn.
+		// Passing a screen edge doesn't put the window farther from that corner.
+		if max(0, inward.x)+max(0, inward.y) >= max(0, d.furthest.x)+max(0, d.furthest.y) {
+			d.furthest = inward
+			return position
+		}
+		backX := d.furthest.x > 0 && d.furthest.x-inward.x >= cornerReturnDistance
+		backY := d.furthest.y > 0 && d.furthest.y-inward.y >= cornerReturnDistance
+		if !backX && !backY {
+			return position
+		}
+	}
+	d.held, d.blocked = nearest, cornerSnap{}
+	d.absorbOvershoot(nearest, inward)
+	return target
 }
 
 var kong = petWindow{name: kongName, gazeCenterY: 95, shownState: -1, shownFrame: -1}
@@ -349,13 +520,15 @@ func (p *petWindow) present(state, frame int) error {
 }
 
 func (p *petWindow) presentOpacity(state, frame int, opacity byte) error {
-	var pixels []byte
-	if state == look {
-		pixels = p.art.lookFrames[frame]
-	} else {
-		pixels = p.art.animations[state].frames[frame]
+	switch state {
+	case look:
+		copy(p.pixels, p.art.lookFrames[frame])
+	case directionalNod:
+		direction, phase := frame/len(nodTiming), frame%len(nodTiming)
+		drawDirectionalNod(p.pixels, p.art.lookFrames[direction], int(p.gazeCenterY), nodDepth[phase])
+	default:
+		copy(p.pixels, p.art.animations[state].frames[frame])
 	}
-	copy(p.pixels, pixels)
 	dimensions, source := size{cellWidth, cellHeight}, point{}
 	blend := blendFunction{opacity: opacity, alphaFormat: 1}
 	ok, _, err := updateLayered.Call(
@@ -378,7 +551,7 @@ func (p *petWindow) play(state int, duration time.Duration) {
 
 func (p *petWindow) actionDuration(state int) time.Duration {
 	switch state {
-	case waiting, cheer, failed:
+	case waiting, cheer:
 		return 10 * time.Second
 	default:
 		return p.art.animations[state].total
@@ -475,7 +648,8 @@ func (p *petWindow) finishDrag() {
 func (p *petWindow) moveDrag(cursor point) {
 	dx, dy := cursor.x-p.dragStart.x, cursor.y-p.dragStart.y
 	locked := petsLocked && pairVisible()
-	if !p.dragged {
+	starting := !p.dragged
+	if starting {
 		if int64(dx)*int64(dx)+int64(dy)*int64(dy) < 16 {
 			return
 		}
@@ -491,7 +665,19 @@ func (p *petWindow) moveDrag(cursor point) {
 		}
 	}
 	position := point{p.dragOrigin.x + dx, p.dragOrigin.y + dy}
-	if pairVisible() && !locked {
+	var offset point
+	if locked {
+		other := p.companion().position
+		offset = point{other.x - p.position.x, other.y - p.position.y}
+	}
+	area := cursorWorkArea(cursor)
+	if starting {
+		p.corner.begin(p.dragOrigin, offset, cursorWorkArea(p.dragStart))
+	}
+	position = p.corner.move(position, offset, area)
+	if p.corner.held.area != (rect{}) || p.corner.blocked.area != (rect{}) {
+		p.snapAxis = freeAlignment
+	} else if pairVisible() && !locked {
 		position, p.snapAxis = snapAlignment(position, p.companion().position, p.snapAxis)
 	}
 	if position == p.position {
@@ -543,11 +729,17 @@ func (p *petWindow) showMenu() {
 		{jump + menuOffset, "跳一下"},
 		{waiting + menuOffset, "等待"},
 		{cheer + menuOffset, "加油"},
-		{failed + menuOffset, "沮丧"},
+		{stretch + menuOffset, "伸懒腰"},
+		{peekLeft + menuOffset, "探头张望"},
 	}
 	for _, item := range items {
 		appendMenuLabel(menu, 0, uintptr(item.id), item.title)
 	}
+	var nodFlags uintptr
+	if !pairVisible() {
+		nodFlags = 0x0001 // MF_GRAYED
+	}
+	appendMenuLabel(menu, nodFlags, menuNod, "相视点头")
 	appendMenu.Call(menu, 0x0800, 0, 0)
 	if submenu, _, _ := createPopupMenu.Call(); submenu != 0 {
 		for index, title := range displayModes {
@@ -595,11 +787,12 @@ func (p *petWindow) showMenu() {
 		}
 	case menuResetPosition:
 		if mode == showBoth {
-			if kong.movePair(kong.startupPosition, stell.startupPosition) {
+			kongPosition, stellPosition := desktopWorkArea().startingPair()
+			if kong.movePair(kongPosition, stellPosition) {
 				petsLocked = true
 			}
 		} else {
-			position := p.workArea().fit(p.startupPosition)
+			position := p.workArea().lowerLeft(point{})
 			if ok, _, _ := setWindowPos.Call(p.hwnd, 0, uintptr(position.x), uintptr(position.y), 0, 0,
 				noSize|noZOrder|noActivate); ok != 0 {
 				p.position = position
@@ -607,9 +800,10 @@ func (p *petWindow) showMenu() {
 		}
 	case menuHide:
 		hidePets()
-	default:
-		state := int(choice) - menuOffset
-		p.play(state, p.actionDuration(state))
+	case menuNod:
+		startNod(p, time.Now())
+	case wave + menuOffset, jump + menuOffset, waiting + menuOffset, cheer + menuOffset, stretch + menuOffset, peekLeft + menuOffset:
+		p.playAction(int(choice) - menuOffset)
 	}
 }
 
@@ -637,7 +831,7 @@ func installTrayIcon() bool {
 	icon := applicationIcon(instance)
 	data := trayIconData{window: trayWindow, id: 1, flags: 0x07, callback: wmTrayIcon, icon: icon}
 	data.bytes = uint32(unsafe.Sizeof(data))
-	copy(data.tip[:], syscall.StringToUTF16(kongName+" & "+stellName))
+	copy(data.tip[:], syscall.StringToUTF16("Dajeongz "+appVersion+" · "+kongName+" & "+stellName))
 	ok, _, _ := notifyIcon.Call(0, uintptr(unsafe.Pointer(&data))) // NIM_ADD
 	trayInstalled = ok != 0
 	return trayInstalled
@@ -712,6 +906,7 @@ func restorePets() {
 	}
 	if petsHidden {
 		now := time.Now()
+		displayRecoveryPending = !recoverDisplayPositions()
 		petsHidden = false
 		nextAutomaticAction = now.Add(automaticActionInterval)
 		for _, pet := range petWindows {
@@ -741,7 +936,13 @@ func showTrayMenu() {
 	}
 	appendMenuLabel(menu, 0, menuExit, "退出桌宠")
 	cursor := moveCursorPosition()
-	cancelReply(time.Now())
+	now := time.Now()
+	cancelReply(now)
+	for _, p := range petWindows {
+		if p.visible() {
+			p.interruptDaily(now)
+		}
+	}
 	trayMenuOpen = true
 	setForeground.Call(trayWindow)
 	choice, _, _ := trackPopupMenu.Call(menu, 0x0182, uintptr(cursor.x), uintptr(cursor.y), 0, trayWindow, 0)
@@ -788,7 +989,15 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		return result
 	}
 	switch msg {
-	case wmDisplayChange, wmCompositionChanged:
+	case wmDisplayChange:
+		displayRecoveryPending = true
+		nextWindowRefresh = time.Time{}
+	case wmSettingChange:
+		if wParam == spiSetWorkArea {
+			displayRecoveryPending = true
+			nextWindowRefresh = time.Time{}
+		}
+	case wmCompositionChanged:
 		nextWindowRefresh = time.Time{}
 	case wmTimer:
 		if pet == &kong && wParam == animationTimerID && animationTimerRunning {
@@ -798,9 +1007,18 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		if !pet.visible() || activeDuet != nil && activeDuet.leaving != nil {
 			return 0
 		}
-		cancelReply(time.Now())
+		now := time.Now()
+		cursor := moveCursorPosition()
+		cancelReply(now)
+		pet.interruptDaily(now)
+		if d := activeDuet; d != nil && d.returning != nil {
+			// Stop the entrance at the displayed position before capturing either pet.
+			// finish also restores full opacity for a pet caught while fading in.
+			d.companionPos = d.returning.position
+			d.finish(now)
+		}
 		pet.mouseDown, pet.dragged = true, false
-		pet.dragStart, pet.dragOrigin = moveCursorPosition(), pet.position
+		pet.dragStart, pet.dragOrigin = cursor, pet.position
 		pet.dragReferenceX = pet.dragStart.x
 		pet.snapAxis = freeAlignment
 		pet.dragRunUntil = time.Time{}
@@ -811,9 +1029,7 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		}
 	case wmLeftUp:
 		if pet.mouseDown {
-			if !pet.dragged {
-				pet.moveDrag(moveCursorPosition())
-			}
+			pet.moveDrag(moveCursorPosition())
 			pet.mouseDown = false
 			releaseCapture.Call()
 			if pet.dragged {
@@ -835,8 +1051,11 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			return result
 		}
 	case wmRightUp:
-		if pet.visible() && activeDuet == nil && !inputBusy() {
-			pet.showMenu()
+		if pet.visible() && !inputBusy() {
+			pet.interruptDaily(time.Now())
+			if activeDuet == nil {
+				pet.showMenu()
+			}
 		}
 	case wmDestroy:
 		if pet == &kong {
@@ -917,7 +1136,19 @@ func desktopWorkArea() rect {
 }
 
 func (p *petWindow) workArea() rect {
-	if monitor, _, _ := monitorFromWindow.Call(p.hwnd, 2); monitor != 0 {
+	monitor, _, _ := monitorFromWindow.Call(p.hwnd, 2)
+	return monitorWorkArea(monitor)
+}
+
+func cursorWorkArea(cursor point) rect {
+	// MonitorFromPoint takes POINT by value in one register on Windows x64.
+	packed := uint64(uint32(cursor.x)) | uint64(uint32(cursor.y))<<32
+	monitor, _, _ := monitorFromPoint.Call(uintptr(packed), 2)
+	return monitorWorkArea(monitor)
+}
+
+func monitorWorkArea(monitor uintptr) rect {
+	if monitor != 0 {
 		var info monitorInfo
 		info.bytes = uint32(unsafe.Sizeof(info))
 		if ok, _, _ := getMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info))); ok != 0 {
@@ -929,6 +1160,7 @@ func (p *petWindow) workArea() rect {
 
 type duet struct {
 	started      time.Time
+	nodding      bool
 	anchor       *petWindow
 	leaving      *petWindow
 	returning    *petWindow
@@ -1006,11 +1238,22 @@ func (area rect) fit(position point) point {
 	}
 }
 
+func (area rect) lowerLeft(companionOffset point) point {
+	targets, _ := area.cornerTargets(companionOffset)
+	return point{targets.left, targets.bottom}
+}
+
+func (area rect) startingPair() (point, point) {
+	spacing := min(int32(companionSpacing), max(0, area.right-area.left-cellWidth))
+	leftPet := area.lowerLeft(point{spacing, 0})
+	return leftPet, point{leftPet.x + spacing, leftPet.y}
+}
+
 func companionPosition(anchor *petWindow, area rect) point {
 	origin := area.fit(anchor.position)
-	x := origin.x + 160
+	x := origin.x + companionSpacing
 	if x+cellWidth > area.right {
-		x = origin.x - 160
+		x = origin.x - companionSpacing
 	}
 	return area.fit(point{x, origin.y})
 }
@@ -1070,7 +1313,9 @@ func (d *duet) finish(now time.Time) {
 		}
 	}
 	activeDuet = nil
-	nextAutomaticAction = now.Add(automaticActionInterval)
+	if !d.nodding {
+		nextAutomaticAction = now.Add(automaticActionInterval)
+	}
 	for _, pet := range petWindows {
 		pet.returnToIdle(now)
 		if pet.visible() {
@@ -1081,6 +1326,10 @@ func (d *duet) finish(now time.Time) {
 
 func (d *duet) tick(now time.Time) {
 	elapsed := now.Sub(d.started)
+	if d.nodding {
+		d.tickNod(now, elapsed)
+		return
+	}
 	anchor, other := d.anchor, d.anchor.companion()
 	if d.returning != nil {
 		if elapsed < duetTravelTime {
@@ -1137,6 +1386,9 @@ func tickPets() {
 	if petsHidden {
 		return
 	}
+	if displayRecoveryPending && !inputBusy() {
+		displayRecoveryPending = !recoverDisplayPositions()
+	}
 	if activeDuet != nil {
 		activeDuet.tick(time.Now())
 		return
@@ -1173,9 +1425,12 @@ func tickPets() {
 		return
 	}
 	pet := candidates[rand.IntN(count)]
-	state := automaticActions[rand.IntN(len(automaticActions))]
 	nextAutomaticAction = now.Add(automaticActionInterval)
-	pet.play(state, pet.actionDuration(state))
+	if count == 2 && rand.Float64() < nodChance {
+		startNod(pet, now)
+		return
+	}
+	pet.playAction(automaticActions[rand.IntN(len(automaticActions))])
 }
 
 func (p *petWindow) refreshWindow() {
@@ -1188,10 +1443,10 @@ func (p *petWindow) refreshWindow() {
 
 func run() error {
 	for _, pet := range []struct {
-		window *petWindow
-		sprite []byte
-	}{{&kong, kongPNG}, {&stell, stellPNG}} {
-		art, err := loadArt(pet.sprite)
+		window        *petWindow
+		sprite, daily []byte
+	}{{&kong, kongPNG, kongDailyPNG}, {&stell, stellPNG, stellDailyPNG}} {
+		art, err := loadArt(pet.sprite, pet.daily)
 		if err != nil {
 			return fmt.Errorf("%s: %w", pet.window.name, err)
 		}
@@ -1211,14 +1466,12 @@ func run() error {
 		return fmt.Errorf("RegisterClassExW: %w", err)
 	}
 
-	area := desktopWorkArea()
-	kong.position = point{max(area.left, area.right-2*cellWidth-24), max(area.top, area.bottom-cellHeight-24)}
+	kong.position, stell.position = desktopWorkArea().startingPair()
 	if err := kong.open(class); err != nil {
 		return err
 	}
 	defer kong.close()
 
-	stell.position = companionPosition(&kong, kong.workArea())
 	if err := stell.open(class); err != nil {
 		return err
 	}
@@ -1238,7 +1491,6 @@ func run() error {
 	taskbarCreated = uint32(messageID)
 	installTrayIcon()
 	defer removeTrayIcon()
-	kong.startupPosition, stell.startupPosition = kong.position, stell.position
 
 	if err := startAnimationTimer(); err != nil {
 		return err
