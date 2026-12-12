@@ -255,10 +255,26 @@ func TestLowerLeftPlacement(t *testing.T) {
 			if got := tc.area.lowerLeft(point{}); got != tc.single {
 				t.Errorf("single reset = %v, want %v", got, tc.single)
 			}
-			kong, stell := tc.area.startingPair()
+			kong, stell := tc.area.pairAtCorner(cornerSnap{bottom: true})
 			if kong != tc.kong || stell != tc.stell {
-				t.Errorf("starting pair = %v, %v; want %v, %v", kong, stell, tc.kong, tc.stell)
+				t.Errorf("reset pair = %v, %v; want %v, %v", kong, stell, tc.kong, tc.stell)
 			}
 		})
+	}
+}
+
+func TestStartingPair(t *testing.T) {
+	for _, tc := range []struct {
+		area        rect
+		kong, stell point
+	}{
+		{rect{0, 0, 1920, 1040}, point{1556, 808}, point{1716, 808}},
+		{rect{-1872, -120, 0, 960}, point{-364, 728}, point{-204, 728}},
+		{rect{-300, 40, 0, 250}, point{-300, 40}, point{-192, 40}},
+	} {
+		kong, stell := tc.area.startingPair()
+		if kong != tc.kong || stell != tc.stell {
+			t.Errorf("area %v: starting pair = %v, %v; want %v, %v", tc.area, kong, stell, tc.kong, tc.stell)
+		}
 	}
 }

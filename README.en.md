@@ -25,7 +25,7 @@ The app’s menu labels are in Chinese. The table includes the original labels f
 
 | Feature | How it works |
 | --- | --- |
-| Launch with both pets | KONG starts on the left and STELLNYANG on the right, 12 pixels from the left edge and 24 pixels above the bottom of the primary monitor’s work area. Drag either pet to interrupt the welcome animation. |
+| Launch with both pets | KONG starts on the left and STELLNYANG on the right, 12 pixels from the right edge and 24 pixels above the bottom of the primary monitor’s work area. Drag either pet to interrupt the welcome animation. |
 | Display mode | Right-click and open **Show pets** (显示角色). Choose **Both** (两只一起), **Only JEONG DDANG KONG** (仅显示 JEONG DDANG KONG), or **Only STELLNYANG** (仅显示 STELLNYANG). The pet leaving waves, runs off, and fades out. When both return, press either pet during the entrance to stop them in place and drag. You can also switch directly between the two single-pet modes. |
 | Mouse interaction | When the pointer comes near, each pet looks toward it in one of 16 directions. STELLNYANG’s hood, ears, and musical-note accessory turn with its head. Click either pet to make it wave immediately. With both visible, an idle companion has a 30% chance to look over, pause for about 300 ms, and wave back once. Both share an 8-second reply cooldown. Drags and menu actions do not trigger replies. |
 | Drag and lock | Hold the left mouse button to drag a pet. It plays a running animation in the direction of movement. **Lock both pets together** (锁定两只桌宠) is on by default and applies in two-pet mode. You can drag a single pet independently and your lock setting carries over when both return. |

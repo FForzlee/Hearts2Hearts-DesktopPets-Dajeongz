@@ -64,7 +64,7 @@ func fitLockedPair(anchor, other displayPosition, areaAt func(point) rect) (poin
 	}
 	// The old separation may exceed the entire remaining screen.
 	if anchor.target == other.target && anchor.original != other.original {
-		return a.startingPair()
+		return a.pairAtCorner(cornerSnap{bottom: true})
 	}
 	return anchor.target, other.target
 }
