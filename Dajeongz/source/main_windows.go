@@ -787,12 +787,12 @@ func (p *petWindow) showMenu() {
 		}
 	case menuResetPosition:
 		if mode == showBoth {
-			kongPosition, stellPosition := desktopWorkArea().pairAtCorner(cornerSnap{bottom: true})
+			kongPosition, stellPosition := desktopWorkArea().startingPair()
 			if kong.movePair(kongPosition, stellPosition) {
 				petsLocked = true
 			}
 		} else {
-			position := p.workArea().lowerLeft(point{})
+			position := p.workArea().startingSingle()
 			if ok, _, _ := setWindowPos.Call(p.hwnd, 0, uintptr(position.x), uintptr(position.y), 0, 0,
 				noSize|noZOrder|noActivate); ok != 0 {
 				p.position = position
@@ -1238,9 +1238,9 @@ func (area rect) fit(position point) point {
 	}
 }
 
-func (area rect) lowerLeft(companionOffset point) point {
-	targets, _ := area.cornerTargets(companionOffset)
-	return point{targets.left, targets.bottom}
+func (area rect) startingSingle() point {
+	targets, _ := area.cornerTargets(point{})
+	return point{targets.right, targets.bottom}
 }
 
 func (area rect) startingPair() (point, point) {

@@ -240,38 +240,38 @@ func TestGroupTooLargeForMonitor(t *testing.T) {
 	}
 }
 
-func TestLowerLeftPlacement(t *testing.T) {
+func TestLowerLeftPairPlacement(t *testing.T) {
 	for _, tc := range []struct {
-		name                string
-		area                rect
-		single, kong, stell point
+		name        string
+		area        rect
+		kong, stell point
 	}{
 		{"negative coordinates and left taskbar", rect{-1872, -120, 0, 960},
-			point{-1860, 728}, point{-1860, 728}, point{-1700, 728}},
+			point{-1860, 728}, point{-1700, 728}},
 		{"narrow secondary display", rect{-300, 40, 0, 250},
-			point{-288, 40}, point{-300, 40}, point{-192, 40}},
+			point{-300, 40}, point{-192, 40}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := tc.area.lowerLeft(point{}); got != tc.single {
-				t.Errorf("single reset = %v, want %v", got, tc.single)
-			}
 			kong, stell := tc.area.pairAtCorner(cornerSnap{bottom: true})
 			if kong != tc.kong || stell != tc.stell {
-				t.Errorf("reset pair = %v, %v; want %v, %v", kong, stell, tc.kong, tc.stell)
+				t.Errorf("lower-left pair = %v, %v; want %v, %v", kong, stell, tc.kong, tc.stell)
 			}
 		})
 	}
 }
 
-func TestStartingPair(t *testing.T) {
+func TestStartAndResetPositions(t *testing.T) {
 	for _, tc := range []struct {
-		area        rect
-		kong, stell point
+		area                rect
+		kong, stell, single point
 	}{
-		{rect{0, 0, 1920, 1040}, point{1556, 808}, point{1716, 808}},
-		{rect{-1872, -120, 0, 960}, point{-364, 728}, point{-204, 728}},
-		{rect{-300, 40, 0, 250}, point{-300, 40}, point{-192, 40}},
+		{rect{0, 0, 1920, 1040}, point{1556, 808}, point{1716, 808}, point{1716, 808}},
+		{rect{-1872, -120, 0, 960}, point{-364, 728}, point{-204, 728}, point{-204, 728}},
+		{rect{-300, 40, 0, 250}, point{-300, 40}, point{-192, 40}, point{-204, 40}},
 	} {
+		if got := tc.area.startingSingle(); got != tc.single {
+			t.Errorf("area %v: single reset = %v, want %v", tc.area, got, tc.single)
+		}
 		kong, stell := tc.area.startingPair()
 		if kong != tc.kong || stell != tc.stell {
 			t.Errorf("area %v: starting pair = %v, %v; want %v, %v", tc.area, kong, stell, tc.kong, tc.stell)
