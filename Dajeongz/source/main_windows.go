@@ -176,6 +176,7 @@ var (
 	setTimer           = user32.NewProc("SetTimer")
 	killTimer          = user32.NewProc("KillTimer")
 	getCursorPos       = user32.NewProc("GetCursorPos")
+	getDoubleClickTime = user32.NewProc("GetDoubleClickTime")
 	loadCursor         = user32.NewProc("LoadCursorW")
 	loadIcon           = user32.NewProc("LoadIconW")
 	notifyIcon         = shell32.NewProc("Shell_NotifyIconW")
@@ -482,6 +483,27 @@ func (d *cornerDrag) move(raw, companionOffset point, area rect) point {
 
 var kong = petWindow{name: kongName, gazeCenterY: 95, shownState: -1, shownFrame: -1}
 var stell = petWindow{name: stellName, gazeCenterY: 105, shownState: -1, shownFrame: -1}
+
+type clickSequence struct {
+	target *petWindow
+	last   time.Time
+	count  int
+}
+
+func (s *clickSequence) record(p *petWindow, now time.Time, interval time.Duration) bool {
+	if s.target != p || now.Sub(s.last) > interval {
+		s.count = 0
+	}
+	s.target, s.last = p, now
+	s.count++
+	if s.count == 3 {
+		*s = clickSequence{}
+		return true
+	}
+	return false
+}
+
+var clicks clickSequence
 var petsHidden, trayInstalled bool
 var trayWindow uintptr
 var trayMenuOpen bool
@@ -876,6 +898,7 @@ func showWarning(owner uintptr, detail string) {
 }
 
 func hidePets() {
+	clicks = clickSequence{}
 	if petsHidden || kong.mouseDown || stell.mouseDown {
 		return
 	}
@@ -924,6 +947,7 @@ func restorePets() {
 }
 
 func showTrayMenu() {
+	clicks = clickSequence{}
 	menu, _, _ := createPopupMenu.Call()
 	if menu == 0 {
 		return
@@ -1033,13 +1057,27 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			pet.mouseDown = false
 			releaseCapture.Call()
 			if pet.dragged {
+				clicks = clickSequence{}
 				pet.finishDrag()
-			} else if pet.visible() && activeDuet == nil {
+			} else if pet.visible() {
+				// A click during the opening greeting still counts.
+				if activeDuet != nil {
+					activeDuet.finish(time.Now())
+				}
+				ms, _, _ := getDoubleClickTime.Call()
+				if clicks.record(pet, time.Now(), time.Duration(ms)*time.Millisecond) {
+					hidePets()
+					return 0
+				}
 				pet.play(wave, pet.art.animations[wave].total)
 				scheduleReply(pet, time.Now(), rand.Float64())
 			}
 		}
 	case wmCancelMode, wmCaptureChanged:
+		// ReleaseCapture also sends WM_CAPTURECHANGED after a normal click.
+		if pet.mouseDown || msg == wmCancelMode {
+			clicks = clickSequence{}
+		}
 		if pet.mouseDown {
 			pet.mouseDown = false
 			if pet.dragged {
@@ -1051,6 +1089,7 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			return result
 		}
 	case wmRightUp:
+		clicks = clickSequence{}
 		if pet.visible() && !inputBusy() {
 			pet.interruptDaily(time.Now())
 			if activeDuet == nil {

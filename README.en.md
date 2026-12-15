@@ -38,7 +38,7 @@ The app’s menu labels are in Chinese. The table includes the original labels f
 | Random actions | Both pets share a 20-second action interval. When both are idle, there is a 10% chance they will nod to each other. Otherwise a visible idle pet waves, jumps, waits, cheers, stretches, or peeks. |
 | Manual actions | Right-click a pet to play an action or return to idle. **Stretch** (伸懒腰) takes about 1.6 seconds. **Peek** (探头张望) takes about 1.4 seconds and alternates sides. **Wait** (等待) and **Cheer** (加油) each last 10 seconds. |
 | Nod to each other | In two-pet mode, select **Nod to each other** (相视点头). Both pets look at each other in place. The one you clicked nods first, and its partner follows about 200 ms later. The sequence lasts about 1.5 seconds. Click, drag, or open a pet’s menu to interrupt it. |
-| Hide and show | Right-click and select **Hide temporarily** (暂时隐藏) to pause animations while the pets are hidden. Click the tray icon or right-click it and select **Show desktop pets** (显示桌宠) to restore the current display mode and restart the random-action countdown. If the icon is hidden, click the taskbar’s `^` first. |
+| Hide and show | **Quickly left-click the same pet three times** to hide both pets on the third release. This also works in single-pet mode. You can also right-click and select **Hide temporarily** (暂时隐藏). Animations pause while hidden. Click the tray icon or right-click it and select **Show desktop pets** (显示桌宠) to restore the current display mode and restart the random-action countdown. If the icon is hidden, click the taskbar’s `^` first. |
 | Quit | Select **Quit desktop pets** (退出桌宠) from either pet’s context menu or the system tray menu. |
 
 ## Source and assets
