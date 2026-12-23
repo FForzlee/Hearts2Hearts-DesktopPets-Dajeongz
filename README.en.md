@@ -25,14 +25,14 @@ The app’s menu labels are in Chinese. The table includes the original labels f
 
 | Feature | How it works |
 | --- | --- |
-| Launch with both pets | KONG starts on the left and STELLNYANG on the right, 12 pixels from the right edge and 24 pixels above the bottom of the primary monitor’s work area. Drag either pet to interrupt the welcome animation. |
+| Launch | Each time the app opens, only JEONG DDANG KONG appears. STELLNYANG stays hidden. KONG waves from the lower-right corner of the primary monitor’s work area, 12 pixels from the right edge and 24 pixels above the bottom. |
 | Display mode | Right-click and open **Show pets** (显示角色). Choose **Both** (两只一起), **Only JEONG DDANG KONG** (仅显示 JEONG DDANG KONG), or **Only STELLNYANG** (仅显示 STELLNYANG). The pet leaving waves, runs off, and fades out. When both return, press either pet during the entrance to stop them in place and drag. You can also switch directly between the two single-pet modes. |
 | Mouse interaction | When the pointer comes near, each pet looks toward it in one of 16 directions. STELLNYANG’s hood, ears, and musical-note accessory turn with its head. Click either pet to make it wave immediately. With both visible, an idle companion has a 30% chance to look over, pause for about 300 ms, and wave back once. Both share an 8-second reply cooldown. Drags and menu actions do not trigger replies. |
 | Drag and lock | Hold the left mouse button to drag a pet. It plays a running animation in the direction of movement. **Lock both pets together** (锁定两只桌宠) is on by default and applies in two-pet mode. You can drag a single pet independently and your lock setting carries over when both return. |
 | Snap to a corner | Drag toward any corner of the monitor under the pointer. The window sits 12 pixels from the nearest side of the work area, clear of the taskbar. The top corners leave 12 pixels above the window, and the bottom corners leave 24 pixels below. A locked pair snaps as a group. In single-pet mode or with locking off, only the pet you drag snaps. |
 | Engage or release a snap | The corner catches immediately when the window or group comes within 32 pixels of the target on both axes. Pull inward by more than 48 pixels on either axis and the pet moves on from the corner. Drag back toward the corner to snap again. |
 | Align the pets | With locking off, drag one pet nearly level with its companion to line up their feet, or close to the same vertical line to align their centers. Corner snapping takes priority. |
-| Reset positions | Right-click and select **Reset positions** (重置位置). Both pets return to their starting positions in the lower-right corner of the primary monitor and lock together again. A single pet returns to the lower-right corner of its current monitor. |
+| Reset positions | Right-click and select **Reset positions** (重置位置). In two-pet mode, both pets return to the lower-right corner of the primary monitor and lock together again, with KONG on the left and STELLNYANG on the right. A single pet returns to the lower-right corner of its current monitor. |
 | Monitor changes | If a monitor is disconnected or the work area shrinks, pets left off-screen return to a visible work area. |
 | Idle | The pets stay still most of the time and blink roughly every 9–14 seconds. |
 | Random actions | Both pets share a 20-second action interval. When both are idle, there is a 10% chance they will nod to each other. Otherwise a visible idle pet waves, jumps, waits, cheers, stretches, or peeks. |
@@ -66,4 +66,4 @@ The app calls the Win32 API from Go and uses `UpdateLayeredWindow` to draw the t
 
 To customize behavior, edit `automaticActionInterval` (time between random actions) or `lookRadius` (how close the pointer must be for a pet to look toward it) in `main_windows.go`, then rebuild. The `replyChance`, `replyPause`, and `replyCooldown` constants control the chance, pause, and cooldown for companion replies.
 
-The release EXE was built on Windows for x64 using `build.cmd`. Startup with both pets and normal exit were verified.
+The release EXE was built on Windows for x64 using `build.cmd`.

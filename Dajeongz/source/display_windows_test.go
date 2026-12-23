@@ -2,6 +2,12 @@ package main
 
 import "testing"
 
+func TestStartupVisibility(t *testing.T) {
+	if !kong.visible() || stell.visible() {
+		t.Fatalf("startup visibility: KONG=%t, STELLNYANG=%t", kong.visible(), stell.visible())
+	}
+}
+
 func TestRecoverDisplayPositions(t *testing.T) {
 	primary := rect{0, 0, 1200, 900}
 	secondary := rect{-1200, -80, 0, 820}

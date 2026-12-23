@@ -509,7 +509,7 @@ var trayWindow uintptr
 var trayMenuOpen bool
 var taskbarCreated uint32
 var nextWindowRefresh time.Time
-var mode = showBoth
+var mode = showKong
 var animationTimerRunning bool
 var petWindows = [...]*petWindow{&kong, &stell}
 
@@ -1060,7 +1060,7 @@ func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 				clicks = clickSequence{}
 				pet.finishDrag()
 			} else if pet.visible() {
-				// A click during the opening greeting still counts.
+				// A click during a greeting still counts.
 				if activeDuet != nil {
 					activeDuet.finish(time.Now())
 				}
@@ -1510,7 +1510,7 @@ func run() error {
 		return fmt.Errorf("RegisterClassExW: %w", err)
 	}
 
-	kong.position, stell.position = desktopWorkArea().startingPair()
+	kong.position = desktopWorkArea().startingSingle()
 	if err := kong.open(class); err != nil {
 		return err
 	}
@@ -1539,9 +1539,9 @@ func run() error {
 	if err := startAnimationTimer(); err != nil {
 		return err
 	}
+	kong.playAction(wave)
 	showWindow.Call(kong.hwnd, 4)
-	showWindow.Call(stell.hwnd, 4)
-	activeDuet = &duet{started: time.Now(), anchor: &kong}
+	nextAutomaticAction = kong.expires.Add(automaticActionInterval)
 
 	for {
 		var msg message
