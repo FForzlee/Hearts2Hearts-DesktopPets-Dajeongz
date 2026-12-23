@@ -309,7 +309,7 @@ type petWindow struct {
 	dragDirection                          int
 	dragReferenceX                         int32
 	snapAxis                               alignmentAxis
-	corner                                 cornerDrag
+	edge                                   edgeDrag
 	dragRunStarted, dragRunUntil           time.Time
 }
 
@@ -341,42 +341,68 @@ func snapAlignment(position, target point, held alignmentAxis) (point, alignment
 }
 
 const (
-	cornerInset           = 12 // Left, right and top of the work area.
-	bottomInset           = 24
-	cornerSnapDistance    = 32
-	cornerReleaseDistance = 48
-	cornerReturnDistance  = 4
-	companionSpacing      = 160
+	cornerInset         = 12 // Left, right and top of the work area.
+	bottomInset         = 24
+	edgeSnapDistance    = 32
+	edgeReleaseDistance = 48
+	edgeReturnDistance  = 4
+	companionSpacing    = 160
 )
 
-type cornerSnap struct {
-	area          rect
-	right, bottom bool
+type snapRow uint8
+
+const (
+	snapTop snapRow = iota
+	snapMiddle
+	snapBottom
+)
+
+type edgeSnap struct {
+	area  rect
+	right bool
+	row   snapRow
 }
 
-func (c cornerSnap) target(targets rect) point {
+type snapTargets struct {
+	rect
+	middle int32
+}
+
+func (c edgeSnap) target(targets snapTargets) point {
 	target := point{targets.left, targets.top}
 	if c.right {
 		target.x = targets.right
 	}
-	if c.bottom {
+	switch c.row {
+	case snapMiddle:
+		target.y = targets.middle
+	case snapBottom:
 		target.y = targets.bottom
 	}
 	return target
 }
 
 // Reflect a delta so that positive values point toward the desktop interior.
-func (c cornerSnap) orient(delta point) point {
+func (c edgeSnap) orient(delta point) point {
 	if c.right {
 		delta.x = -delta.x
 	}
-	if c.bottom {
+	if c.row == snapBottom {
 		delta.y = -delta.y
 	}
 	return delta
 }
 
-func (area rect) cornerTargets(companionOffset point) (rect, bool) {
+func (c edgeSnap) inward(position, target point) point {
+	delta := c.orient(point{position.x - target.x, position.y - target.y})
+	// At mid-height both vertical directions pull away from the target.
+	if c.row == snapMiddle {
+		delta.y = max(delta.y, -delta.y)
+	}
+	return delta
+}
+
+func (area rect) edgeTargets(companionOffset point) (snapTargets, bool) {
 	// Express the limits of the moving group's bounding box in the dragged pet's coordinates.
 	left := area.left - min(0, companionOffset.x)
 	right := area.right - cellWidth - max(0, companionOffset.x)
@@ -388,98 +414,107 @@ func (area rect) cornerTargets(companionOffset point) (rect, bool) {
 	// Share scarce vertical space in the same 1:2 ratio as the normal insets.
 	marginTop := min(int32(cornerInset), (bottom-top)/3)
 	marginBottom := min(int32(bottomInset), bottom-top-marginTop)
-	return rect{left + marginX, top + marginTop, right - marginX, bottom - marginBottom}, fits
+	return snapTargets{
+		rect:   rect{left + marginX, top + marginTop, right - marginX, bottom - marginBottom},
+		middle: top + (bottom-top)/2, // Center the group before applying the unequal corner insets.
+	}, fits
 }
 
-func nearestCorner(position point, targets, area rect) cornerSnap {
-	return cornerSnap{
-		area:   area,
-		right:  targets.right-position.x < position.x-targets.left,
-		bottom: targets.bottom-position.y < position.y-targets.top,
+func nearestEdgeSnap(position point, targets snapTargets, area rect) edgeSnap {
+	top, bottom := position.y-targets.top, targets.bottom-position.y
+	middle := position.y - targets.middle
+	row := snapTop
+	if max(middle, -middle) < min(top, bottom) {
+		row = snapMiddle
+	} else if bottom < top {
+		row = snapBottom
 	}
+	return edgeSnap{area: area, right: targets.right-position.x < position.x-targets.left, row: row}
 }
 
-type cornerDrag struct {
-	held, blocked  cornerSnap
+type edgeDrag struct {
+	held, blocked  edgeSnap
 	shift, lastRaw point
 	furthest       point
 }
 
-func (d *cornerDrag) begin(origin, companionOffset point, area rect) {
-	*d = cornerDrag{lastRaw: origin}
-	targets, fits := area.cornerTargets(companionOffset)
+func (d *edgeDrag) begin(origin, companionOffset point, area rect) {
+	*d = edgeDrag{lastRaw: origin}
+	targets, fits := area.edgeTargets(companionOffset)
 	if !fits {
 		return
 	}
-	nearest := nearestCorner(origin, targets, area)
+	nearest := nearestEdgeSnap(origin, targets, area)
 	target := nearest.target(targets)
-	inward := nearest.orient(point{origin.x - target.x, origin.y - target.y})
+	inward := nearest.inward(origin, target)
 	if origin == target {
 		d.held = nearest
-	} else if distance := max(inward.x, inward.y); distance > 0 && distance <= cornerSnapDistance {
+	} else if distance := max(inward.x, inward.y); distance > 0 && distance <= edgeSnapDistance {
 		// Picking up a free pet inside the entry zone should let it keep moving away.
 		d.blocked, d.furthest = nearest, inward
 	}
 }
 
-func (d *cornerDrag) absorbOvershoot(corner cornerSnap, inward point) {
+func (d *edgeDrag) absorbOvershoot(snap edgeSnap, inward point) {
 	// Once an axis has reached the target, further motion toward that screen edge
 	// must not add extra travel to the next pull away from it.
-	past := corner.orient(point{min(0, inward.x), min(0, inward.y)})
+	past := snap.orient(point{min(0, inward.x), min(0, inward.y)})
 	d.shift.x -= past.x
 	d.shift.y -= past.y
 }
 
-func (d *cornerDrag) move(raw, companionOffset point, area rect) point {
+func (d *edgeDrag) move(raw, companionOffset point, area rect) point {
 	if d.held.area != (rect{}) && d.held.area != area {
 		// Continue from the last displayed position as the pointer crosses monitors.
-		oldTargets, _ := d.held.area.cornerTargets(companionOffset)
+		oldTargets, _ := d.held.area.edgeTargets(companionOffset)
 		last := d.held.target(oldTargets)
 		d.shift = point{last.x - d.lastRaw.x, last.y - d.lastRaw.y}
-		d.held = cornerSnap{}
+		d.held = edgeSnap{}
 	}
 	d.lastRaw = raw
 	position := point{raw.x + d.shift.x, raw.y + d.shift.y}
-	targets, fits := area.cornerTargets(companionOffset)
+	targets, fits := area.edgeTargets(companionOffset)
 	if !fits {
-		d.held, d.blocked = cornerSnap{}, cornerSnap{}
+		d.held, d.blocked = edgeSnap{}, edgeSnap{}
 		return position
 	}
 	if d.held.area == area {
 		target := d.held.target(targets)
-		inward := d.held.orient(point{position.x - target.x, position.y - target.y})
-		if max(inward.x, inward.y) <= cornerReleaseDistance {
+		inward := d.held.inward(position, target)
+		if max(inward.x, inward.y) <= edgeReleaseDistance {
 			d.absorbOvershoot(d.held, inward)
 			return target
 		}
 		// Spend the first 48 pixels unhooking the pet; only the excess moves it.
-		d.furthest = point{max(0, inward.x-cornerReleaseDistance), max(0, inward.y-cornerReleaseDistance)}
+		d.furthest = point{max(0, inward.x-edgeReleaseDistance), max(0, inward.y-edgeReleaseDistance)}
 		excess := d.held.orient(d.furthest)
+		if d.held.row == snapMiddle && position.y < target.y {
+			excess.y = -excess.y
+		}
 		position = point{target.x + excess.x, target.y + excess.y}
 		d.shift = point{position.x - raw.x, position.y - raw.y}
-		d.blocked, d.held = d.held, cornerSnap{}
+		d.blocked, d.held = d.held, edgeSnap{}
 	}
-	nearest := nearestCorner(position, targets, area)
+	nearest := nearestEdgeSnap(position, targets, area)
 	target := nearest.target(targets)
-	inward := nearest.orient(point{position.x - target.x, position.y - target.y})
-	if max(inward.x, inward.y) > cornerSnapDistance {
-		d.blocked = cornerSnap{}
+	inward := nearest.inward(position, target)
+	if max(inward.x, inward.y) > edgeSnapDistance {
+		d.blocked = edgeSnap{}
 		return position
 	}
 	if d.blocked == nearest {
-		// Track the furthest actual point from the corner, even after a turn.
-		// Passing a screen edge doesn't put the window farther from that corner.
+		// Track the furthest point from the target, ignoring overshoot past the screen edge.
 		if max(0, inward.x)+max(0, inward.y) >= max(0, d.furthest.x)+max(0, d.furthest.y) {
 			d.furthest = inward
 			return position
 		}
-		backX := d.furthest.x > 0 && d.furthest.x-inward.x >= cornerReturnDistance
-		backY := d.furthest.y > 0 && d.furthest.y-inward.y >= cornerReturnDistance
+		backX := d.furthest.x > 0 && d.furthest.x-inward.x >= edgeReturnDistance
+		backY := d.furthest.y > 0 && d.furthest.y-inward.y >= edgeReturnDistance
 		if !backX && !backY {
 			return position
 		}
 	}
-	d.held, d.blocked = nearest, cornerSnap{}
+	d.held, d.blocked = nearest, edgeSnap{}
 	d.absorbOvershoot(nearest, inward)
 	return target
 }
@@ -697,10 +732,10 @@ func (p *petWindow) moveDrag(cursor point) {
 	}
 	area := cursorWorkArea(cursor)
 	if starting {
-		p.corner.begin(p.dragOrigin, offset, cursorWorkArea(p.dragStart))
+		p.edge.begin(p.dragOrigin, offset, cursorWorkArea(p.dragStart))
 	}
-	position = p.corner.move(position, offset, area)
-	if p.corner.held.area != (rect{}) || p.corner.blocked.area != (rect{}) {
+	position = p.edge.move(position, offset, area)
+	if p.edge.held.area != (rect{}) || p.edge.blocked.area != (rect{}) {
 		p.snapAxis = freeAlignment
 	} else if pairVisible() && !locked {
 		position, p.snapAxis = snapAlignment(position, p.companion().position, p.snapAxis)
@@ -815,12 +850,12 @@ func (p *petWindow) showMenu() {
 		}
 	case menuResetPosition:
 		if mode == showBoth {
-			kongPosition, stellPosition := desktopWorkArea().startingPair()
+			kongPosition, stellPosition := desktopWorkArea().resetPair()
 			if kong.movePair(kongPosition, stellPosition) {
 				petsLocked = true
 			}
 		} else {
-			position := p.workArea().startingSingle()
+			position := p.workArea().resetSingle()
 			if ok, _, _ := setWindowPos.Call(p.hwnd, 0, uintptr(position.x), uintptr(position.y), 0, 0,
 				noSize|noZOrder|noActivate); ok != 0 {
 				p.position = position
@@ -1305,17 +1340,22 @@ func (area rect) fit(position point) point {
 }
 
 func (area rect) startingSingle() point {
-	targets, _ := area.cornerTargets(point{})
+	targets, _ := area.edgeTargets(point{})
+	return point{targets.right, targets.middle}
+}
+
+func (area rect) resetSingle() point {
+	targets, _ := area.edgeTargets(point{})
 	return point{targets.right, targets.bottom}
 }
 
-func (area rect) startingPair() (point, point) {
-	return area.pairAtCorner(cornerSnap{right: true, bottom: true})
+func (area rect) resetPair() (point, point) {
+	return area.pairAtCorner(edgeSnap{right: true, row: snapBottom})
 }
 
-func (area rect) pairAtCorner(corner cornerSnap) (point, point) {
+func (area rect) pairAtCorner(corner edgeSnap) (point, point) {
 	spacing := min(int32(companionSpacing), max(0, area.right-area.left-cellWidth))
-	targets, _ := area.cornerTargets(point{spacing, 0})
+	targets, _ := area.edgeTargets(point{spacing, 0})
 	leftPet := corner.target(targets)
 	return leftPet, point{leftPet.x + spacing, leftPet.y}
 }
