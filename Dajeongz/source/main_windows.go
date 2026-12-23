@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"math"
 	"math/rand/v2"
+	"os"
 	"runtime"
 	"syscall"
 	"time"
@@ -278,7 +279,9 @@ const (
 	menuShow          = 205
 	menuDisplayMode   = 206
 	menuNod           = 210
+	menuAutoStart     = 211
 	animationTimerID  = 1
+	trayRetryTimerID  = 2
 )
 
 type displayMode uintptr
@@ -784,6 +787,7 @@ func (p *petWindow) showMenu() {
 	}
 	appendMenuLabel(menu, lockFlags, menuLock, "锁定两只桌宠")
 	appendMenuLabel(menu, 0, menuResetPosition, "重置位置")
+	appendSettingsMenu(menu)
 	appendMenuLabel(menu, 0, menuHide, "暂时隐藏")
 	appendMenuLabel(menu, 0, menuExit, "退出桌宠")
 
@@ -801,6 +805,8 @@ func (p *petWindow) showMenu() {
 		p.tick()
 	case menuExit:
 		postQuitMessage.Call(0)
+	case menuAutoStart:
+		toggleAutoStart(p.hwnd)
 	case menuDisplayMode, menuDisplayMode + 1, menuDisplayMode + 2:
 		changeDisplayMode(displayMode(choice-menuDisplayMode), p)
 	case menuLock:
@@ -866,6 +872,18 @@ func removeTrayIcon() {
 		notifyIcon.Call(2, uintptr(unsafe.Pointer(&data))) // NIM_DELETE
 		trayInstalled = false
 	}
+}
+
+// Explorer may not have created the notification area yet at sign-in.
+func ensureTrayIcon() error {
+	if installTrayIcon() {
+		killTimer.Call(trayWindow, trayRetryTimerID)
+		return nil
+	}
+	if timer, _, err := setTimer.Call(trayWindow, trayRetryTimerID, 2000, 0); timer == 0 {
+		return fmt.Errorf("SetTimer (tray): %w", err)
+	}
+	return nil
 }
 
 func startAnimationTimer() error {
@@ -958,6 +976,7 @@ func showTrayMenu() {
 	} else {
 		appendMenuLabel(menu, 0, menuHide, "暂时隐藏")
 	}
+	appendSettingsMenu(menu)
 	appendMenuLabel(menu, 0, menuExit, "退出桌宠")
 	cursor := moveCursorPosition()
 	now := time.Now()
@@ -976,6 +995,8 @@ func showTrayMenu() {
 	switch choice {
 	case menuShow:
 		restorePets()
+	case menuAutoStart:
+		toggleAutoStart(trayWindow)
 	case menuHide:
 		hidePets()
 	case menuExit:
@@ -985,9 +1006,15 @@ func showTrayMenu() {
 
 func windowProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	if hwnd == trayWindow {
+		if msg == wmTimer && wParam == trayRetryTimerID {
+			if installTrayIcon() {
+				killTimer.Call(trayWindow, trayRetryTimerID)
+			}
+			return 0
+		}
 		if taskbarCreated != 0 && msg == taskbarCreated {
 			trayInstalled = false
-			if !installTrayIcon() {
+			if err := ensureTrayIcon(); err != nil && petsHidden {
 				restorePets()
 			}
 			return 0
@@ -1485,7 +1512,8 @@ func (p *petWindow) refreshWindow() {
 	p.shownFrame = -1
 }
 
-func run() error {
+func run(startHidden bool) error {
+	petsHidden = startHidden
 	for _, pet := range []struct {
 		window        *petWindow
 		sprite, daily []byte
@@ -1533,15 +1561,19 @@ func run() error {
 	messageID, _, _ := registerMessage.Call(uintptr(unsafe.Pointer(taskbarMessage)))
 	runtime.KeepAlive(taskbarMessage)
 	taskbarCreated = uint32(messageID)
-	installTrayIcon()
-	defer removeTrayIcon()
-
-	if err := startAnimationTimer(); err != nil {
+	if err := ensureTrayIcon(); err != nil && startHidden {
 		return err
 	}
-	kong.playAction(wave)
-	showWindow.Call(kong.hwnd, 4)
-	nextAutomaticAction = kong.expires.Add(automaticActionInterval)
+	defer removeTrayIcon()
+
+	if !startHidden {
+		if err := startAnimationTimer(); err != nil {
+			return err
+		}
+		kong.playAction(wave)
+		showWindow.Call(kong.hwnd, 4)
+		nextAutomaticAction = kong.expires.Add(automaticActionInterval)
+	}
 
 	for {
 		var msg message
@@ -1559,7 +1591,8 @@ func run() error {
 
 func main() {
 	runtime.LockOSThread()
-	if err := run(); err != nil {
+	startHidden := len(os.Args) == 2 && os.Args[1] == trayArgument
+	if err := run(startHidden); err != nil && !startHidden {
 		title := utf16("Dajeongz")
 		detail := utf16("Dajeongz 无法启动。\n\n" + err.Error())
 		messageBox.Call(0, uintptr(unsafe.Pointer(detail)), uintptr(unsafe.Pointer(title)), 0x0010)

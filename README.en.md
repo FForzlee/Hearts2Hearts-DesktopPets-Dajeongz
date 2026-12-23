@@ -17,7 +17,7 @@ JEONG DDANG KONG and STELLNYANG are two Windows desktop pets. Each appears in it
 
 To update, quit the old version from the system tray and extract the new ZIP. Starting with v0.2.1, the executable is named `Dajeongz.exe`. If an existing shortcut points to the old file, update it to the new executable’s path.
 
-To launch the app when you sign in to Windows, create a shortcut to the EXE, press `Win + R`, enter `shell:startup`, and move the shortcut into the folder that opens.
+Right-click a pet or the tray icon and check **Settings → Start at sign-in** (设置 → 开机自启动). This option is off by default. When enabled, Dajeongz starts silently in the system tray when you sign in to Windows. Click the tray icon to show the pet. If you previously added a startup shortcut, press `Win + R`, open `shell:startup`, and remove the old Dajeongz shortcut first to avoid launching twice.
 
 ## Features and controls
 
@@ -25,7 +25,7 @@ The app’s menu labels are in Chinese. The table includes the original labels f
 
 | Feature | How it works |
 | --- | --- |
-| Launch | Each time the app opens, only JEONG DDANG KONG appears. STELLNYANG stays hidden. KONG waves from the lower-right corner of the primary monitor’s work area, 12 pixels from the right edge and 24 pixels above the bottom. |
+| Manual launch | When you double-click the EXE, only JEONG DDANG KONG appears. STELLNYANG stays hidden. KONG waves from the lower-right corner of the primary monitor’s work area, 12 pixels from the right edge and 24 pixels above the bottom. |
 | Display mode | Right-click and open **Show pets** (显示角色). Choose **Both** (两只一起), **Only JEONG DDANG KONG** (仅显示 JEONG DDANG KONG), or **Only STELLNYANG** (仅显示 STELLNYANG). The pet leaving waves, runs off, and fades out. When both return, press either pet during the entrance to stop them in place and drag. You can also switch directly between the two single-pet modes. |
 | Mouse interaction | When the pointer comes near, each pet looks toward it in one of 16 directions. STELLNYANG’s hood, ears, and musical-note accessory turn with its head. Click either pet to make it wave immediately. With both visible, an idle companion has a 30% chance to look over, pause for about 300 ms, and wave back once. Both share an 8-second reply cooldown. Drags and menu actions do not trigger replies. |
 | Drag and lock | Hold the left mouse button to drag a pet. It plays a running animation in the direction of movement. **Lock both pets together** (锁定两只桌宠) is on by default and applies in two-pet mode. You can drag a single pet independently and your lock setting carries over when both return. |
@@ -48,6 +48,7 @@ These files are in `Dajeongz/source/`.
 | File | Purpose |
 | --- | --- |
 | `main_windows.go` | Window, menu, tray, dragging, and animation logic |
+| `startup_windows.go` | Start-at-sign-in menu and Windows startup entry for the current user |
 | `kong-desktop.png` | JEONG DDANG KONG animation frames |
 | `stellnyang.png` | STELLNYANG animation frames |
 | `kong-daily.png`, `stell-daily.png` | Each pet’s stretch, peek, and nod frames |
